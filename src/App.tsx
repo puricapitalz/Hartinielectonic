@@ -3067,176 +3067,179 @@ function AccountPage({
           <AdminLoginForm onSuccess={onAdminLogin} />
         </section>
       ) : (
-      <section className="container section grid gap-6 pt-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 p-6">
-          {!pending ? (
-            <>
-              <h2 className="font-heading text-lg font-bold text-[#12285C]">Masuk dengan Google</h2>
-              <p className="mb-5 mt-2 text-sm text-slate-500">
-                Satu klik, tanpa password baru. Kami hanya mengambil nama, email, dan foto profil
-                Anda.
-              </p>
-              <GoogleSignIn onProfile={onProfile} />
-              {checking && <p className="mt-3 text-xs text-slate-500">Memeriksa akun…</p>}
-            </>
-          ) : mode === "ask" ? (
-            <div className="grid gap-3">
-              <h2 className="font-heading text-lg font-bold text-[#12285C]">
-                Email belum terdaftar
-              </h2>
-              <p className="text-sm text-slate-500">
-                <b>{pending.email}</b> belum terhubung ke data pelanggan HARTINI. Apakah Anda pernah
-                belanja di toko kami sebelumnya?
-              </p>
-              <Button onClick={() => setMode("link")}>Ya, saya pelanggan lama</Button>
-              <Button variant="outline" onClick={() => setMode("new")}>
-                Belum, daftar sebagai pelanggan baru
-              </Button>
-              <Button variant="ghost" onClick={() => setPending(null)}>
-                Batal
-              </Button>
-            </div>
-          ) : mode === "link" ? (
-            <LinkExisting
-              profile={pending}
-              onBack={() => setMode("ask")}
-              onDone={() => setPending(null)}
-            />
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                const v = (k: string) => String(f.get(k) || "").trim();
-                saveAccount({
-                  id: nextCustomerId(),
-                  name: v("name"),
-                  email: pending.email,
-                  phone: v("phone"),
-                  city: v("city"),
-                  province: v("province"),
-                  branch: v("branch"),
-                  address: v("address"),
-                  type: v("type") === "Korporat" ? "Korporat" : "Perorangan",
-                  joined: new Date().toISOString().slice(0, 10),
-                  baseTotal: 0,
-                  baseTrx: 0,
-                  lastPurchase: null,
-                  source: "google",
-                  picture: pending.picture,
-                });
-                setPending(null);
-              }}
-              className="grid gap-3"
-            >
-              <h2 className="font-heading text-lg font-bold text-[#12285C]">Lengkapi profil</h2>
-              <p className="text-sm text-slate-500">
-                Masuk sebagai <b>{pending.email}</b>. Data ini dipakai untuk pengiriman dan program
-                member.
-              </p>
-              <input
-                id="acc-name"
-                name="name"
-                className="field"
-                defaultValue={pending.name}
-                placeholder="Nama lengkap"
-                required
-                aria-label="Nama lengkap"
-              />
-              <input
-                id="acc-phone"
-                name="phone"
-                className="field"
-                placeholder="No. HP (mis. 0812xxxxxxx)"
-                required
-                pattern="0[0-9]{9,12}"
-                aria-label="No. HP"
-              />
-              <input
-                id="acc-city"
-                name="city"
-                className="field"
-                placeholder="Kota / kabupaten"
-                required
-                aria-label="Kota"
-              />
-              <select
-                id="acc-province"
-                name="province"
-                className="field"
-                aria-label="Provinsi"
-                defaultValue="DKI Jakarta"
-              >
-                {provinces.map((p) => (
-                  <option key={p}>{p}</option>
-                ))}
-              </select>
-              <select
-                id="acc-branch"
-                name="branch"
-                className="field"
-                aria-label="Cabang terdekat"
-                defaultValue="Jakarta"
-              >
-                {branches.map((b) => (
-                  <option key={b.code} value={b.branch}>
-                    Cabang terdekat: {b.branch}
-                  </option>
-                ))}
-              </select>
-              <select id="acc-type" name="type" className="field" aria-label="Tipe pelanggan">
-                <option>Perorangan</option>
-                <option>Korporat</option>
-              </select>
-              <textarea
-                id="acc-address"
-                name="address"
-                className="field min-h-20"
-                placeholder="Alamat lengkap"
-                required
-                aria-label="Alamat"
-              />
-              <div className="flex flex-wrap gap-3">
-                <Button type="submit">Simpan & masuk</Button>
+        <section className="container section grid gap-6 pt-6 lg:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 p-6">
+            {!pending ? (
+              <>
+                <h2 className="font-heading text-lg font-bold text-[#12285C]">
+                  Masuk dengan Google
+                </h2>
+                <p className="mb-5 mt-2 text-sm text-slate-500">
+                  Satu klik, tanpa password baru. Kami hanya mengambil nama, email, dan foto profil
+                  Anda.
+                </p>
+                <GoogleSignIn onProfile={onProfile} />
+                {checking && <p className="mt-3 text-xs text-slate-500">Memeriksa akun…</p>}
+              </>
+            ) : mode === "ask" ? (
+              <div className="grid gap-3">
+                <h2 className="font-heading text-lg font-bold text-[#12285C]">
+                  Email belum terdaftar
+                </h2>
+                <p className="text-sm text-slate-500">
+                  <b>{pending.email}</b> belum terhubung ke data pelanggan HARTINI. Apakah Anda
+                  pernah belanja di toko kami sebelumnya?
+                </p>
+                <Button onClick={() => setMode("link")}>Ya, saya pelanggan lama</Button>
+                <Button variant="outline" onClick={() => setMode("new")}>
+                  Belum, daftar sebagai pelanggan baru
+                </Button>
                 <Button variant="ghost" onClick={() => setPending(null)}>
                   Batal
                 </Button>
               </div>
-            </form>
+            ) : mode === "link" ? (
+              <LinkExisting
+                profile={pending}
+                onBack={() => setMode("ask")}
+                onDone={() => setPending(null)}
+              />
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  const v = (k: string) => String(f.get(k) || "").trim();
+                  saveAccount({
+                    id: nextCustomerId(),
+                    name: v("name"),
+                    email: pending.email,
+                    phone: v("phone"),
+                    city: v("city"),
+                    province: v("province"),
+                    branch: v("branch"),
+                    address: v("address"),
+                    type: v("type") === "Korporat" ? "Korporat" : "Perorangan",
+                    joined: new Date().toISOString().slice(0, 10),
+                    baseTotal: 0,
+                    baseTrx: 0,
+                    lastPurchase: null,
+                    source: "google",
+                    picture: pending.picture,
+                  });
+                  setPending(null);
+                }}
+                className="grid gap-3"
+              >
+                <h2 className="font-heading text-lg font-bold text-[#12285C]">Lengkapi profil</h2>
+                <p className="text-sm text-slate-500">
+                  Masuk sebagai <b>{pending.email}</b>. Data ini dipakai untuk pengiriman dan
+                  program member.
+                </p>
+                <input
+                  id="acc-name"
+                  name="name"
+                  className="field"
+                  defaultValue={pending.name}
+                  placeholder="Nama lengkap"
+                  required
+                  aria-label="Nama lengkap"
+                />
+                <input
+                  id="acc-phone"
+                  name="phone"
+                  className="field"
+                  placeholder="No. HP (mis. 0812xxxxxxx)"
+                  required
+                  pattern="0[0-9]{9,12}"
+                  aria-label="No. HP"
+                />
+                <input
+                  id="acc-city"
+                  name="city"
+                  className="field"
+                  placeholder="Kota / kabupaten"
+                  required
+                  aria-label="Kota"
+                />
+                <select
+                  id="acc-province"
+                  name="province"
+                  className="field"
+                  aria-label="Provinsi"
+                  defaultValue="DKI Jakarta"
+                >
+                  {provinces.map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
+                </select>
+                <select
+                  id="acc-branch"
+                  name="branch"
+                  className="field"
+                  aria-label="Cabang terdekat"
+                  defaultValue="Jakarta"
+                >
+                  {branches.map((b) => (
+                    <option key={b.code} value={b.branch}>
+                      Cabang terdekat: {b.branch}
+                    </option>
+                  ))}
+                </select>
+                <select id="acc-type" name="type" className="field" aria-label="Tipe pelanggan">
+                  <option>Perorangan</option>
+                  <option>Korporat</option>
+                </select>
+                <textarea
+                  id="acc-address"
+                  name="address"
+                  className="field min-h-20"
+                  placeholder="Alamat lengkap"
+                  required
+                  aria-label="Alamat"
+                />
+                <div className="flex flex-wrap gap-3">
+                  <Button type="submit">Simpan & masuk</Button>
+                  <Button variant="ghost" onClick={() => setPending(null)}>
+                    Batal
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+          <div className="rounded-2xl bg-[#F4F6FA] p-6">
+            <h2 className="font-heading text-lg font-bold text-[#12285C]">
+              Simulasi login Google pelanggan lama
+            </h2>
+            <p className="mb-5 mt-2 text-sm text-slate-500">
+              Untuk demo tanpa akun Google sungguhan. Pilih salah satu dari 3.808 pelanggan di sheet
+              Pelanggan, seolah-olah mereka masuk memakai akun Google dengan email yang tercatat.
+              Alurnya sama persis dengan login Google asli.
+            </p>
+            <Button onClick={() => setChooser(true)} className="w-full" disabled={!excel}>
+              <span className="grid size-5 place-items-center rounded-full bg-white text-[11px] font-black text-[#4285F4]">
+                G
+              </span>
+              Pilih akun (simulasi Google)
+            </Button>
+            <p className="mt-4 text-[11px] leading-5 text-slate-500">
+              Ingin mencoba pelanggan lama yang memakai Gmail baru? Di jendela simulasi pilih
+              “Gunakan akun lain”, isi email baru, lalu hubungkan memakai No. HP pelanggan dari
+              Excel.
+            </p>
+          </div>
+          {chooser && excel && (
+            <GoogleChooser
+              customers={excel}
+              samples={samples}
+              onClose={() => setChooser(false)}
+              onPick={(p) => {
+                setChooser(false);
+                onProfile(p);
+              }}
+            />
           )}
-        </div>
-        <div className="rounded-2xl bg-[#F4F6FA] p-6">
-          <h2 className="font-heading text-lg font-bold text-[#12285C]">
-            Simulasi login Google pelanggan lama
-          </h2>
-          <p className="mb-5 mt-2 text-sm text-slate-500">
-            Untuk demo tanpa akun Google sungguhan. Pilih salah satu dari 3.808 pelanggan di sheet
-            Pelanggan, seolah-olah mereka masuk memakai akun Google dengan email yang tercatat.
-            Alurnya sama persis dengan login Google asli.
-          </p>
-          <Button onClick={() => setChooser(true)} className="w-full" disabled={!excel}>
-            <span className="grid size-5 place-items-center rounded-full bg-white text-[11px] font-black text-[#4285F4]">
-              G
-            </span>
-            Pilih akun (simulasi Google)
-          </Button>
-          <p className="mt-4 text-[11px] leading-5 text-slate-500">
-            Ingin mencoba pelanggan lama yang memakai Gmail baru? Di jendela simulasi pilih “Gunakan
-            akun lain”, isi email baru, lalu hubungkan memakai No. HP pelanggan dari Excel.
-          </p>
-        </div>
-        {chooser && excel && (
-          <GoogleChooser
-            customers={excel}
-            samples={samples}
-            onClose={() => setChooser(false)}
-            onPick={(p) => {
-              setChooser(false);
-              onProfile(p);
-            }}
-          />
-        )}
-      </section>
+        </section>
       )}
     </main>
   );
@@ -5125,7 +5128,7 @@ function AdminPage({
             />
           )}
           {active === "Retur" && <AdminReturns ledger={ledger} branch={branch} />}
-          {active === "Stok" && <AdminStock branch={branch} />}
+          {active === "Stok" && <AdminStock branch={branch} role={session.role} />}
           {active === "Pelanggan" && <AdminCustomers branch={branch} />}
           {active === "Laporan Keuangan" && (report ? <AdminFinance report={report} /> : loading)}
           {active === "Rekonsiliasi" && <AdminRecon />}

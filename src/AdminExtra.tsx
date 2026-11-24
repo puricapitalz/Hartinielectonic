@@ -1,7 +1,14 @@
 // Tab admin tambahan: Stok, Pelanggan, Rekonsiliasi (database Excel vs web).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { loadExcelCustomers, type Customer } from "./auth";
-import { RESALEABLE_REASONS, useLiveStock } from "./stock";
+import {
+  RESALEABLE_REASONS,
+  addReceipt,
+  useLiveStock,
+  useReceipts,
+  voidReceipt,
+  type StockReceipt,
+} from "./stock";
 import { categories, formatPrice, params, pointsFor, products, tierFor } from "./data";
 
 const card = "rounded-2xl border border-slate-200 bg-white";
@@ -62,7 +69,270 @@ const STOCK_STYLE: Record<string, string> = {
 };
 const STOCK_ORDER = ["HABIS", "KRITIS", "MENIPIS", "AMAN", "OVERSTOCK"];
 
-export function AdminStock({ branch }: { branch?: string }) {
+const dateId = (iso: string) =>
+  new Date(iso).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+
+/** Formulir penerimaan barang. Hanya Kepala Cabang yang melihat dan memakainya. */
+function ReceiveForm({ branch }: { branch: string }) {
+  const live = useLiveStock();
+  const today = new Date().toISOString().slice(0, 10);
+  const [q, setQ] = useState("");
+  const [sku, setSku] = useState("");
+  const [qty, setQty] = useState("");
+  const [date, setDate] = useState(today);
+  const [supplier, setSupplier] = useState("");
+  const [docNo, setDocNo] = useState("");
+  const [note, setNote] = useState("");
+  const [done, setDone] = useState("");
+  const matches = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle || sku) return [];
+    return products
+      .filter((p) => `${p.id} ${p.name} ${p.brand}`.toLowerCase().includes(needle))
+      .slice(0, 6);
+  }, [q, sku]);
+  const picked = products.find((p) => p.id === sku);
+  const n = Number(qty);
+  const valid =
+    !!picked && Number.isInteger(n) && n > 0 && !!docNo.trim() && !!date && date <= today;
+  const reset = () => {
+    setQ("");
+    setSku("");
+    setQty("");
+    setSupplier("");
+    setDocNo("");
+    setNote("");
+  };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!valid || !picked) return;
+        addReceipt({
+          sku: picked.id,
+          qty: n,
+          date,
+          supplier: supplier.trim() || picked.supplier,
+          docNo: docNo.trim(),
+          note: note.trim() || undefined,
+          branch,
+        });
+        setDone(
+          `${n.toLocaleString("id-ID")} unit ${picked.name} dicatat. Stok kini ${(live[picked.id].stock + n).toLocaleString("id-ID")} unit.`,
+        );
+        reset();
+      }}
+      className={`${card} grid gap-3 p-5`}
+    >
+      <div>
+        <h3 className="font-heading font-bold text-[#12285C]">Terima barang dari supplier</h3>
+        <p className="text-xs text-slate-500">
+          Dicatat oleh Kepala Cabang {branch}. Stok langsung bertambah, dan penerimaan bisa
+          dibatalkan selama stoknya belum terpakai.
+        </p>
+      </div>
+      <div className="relative">
+        <input
+          id="grn-search"
+          value={picked ? `${picked.id} • ${picked.name}` : q}
+          onChange={(e) => {
+            setSku("");
+            setQ(e.target.value);
+            setDone("");
+          }}
+          className="field"
+          placeholder="Cari SKU atau nama produk"
+          aria-label="Produk yang diterima"
+          autoComplete="off"
+        />
+        {matches.length > 0 && (
+          <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+            {matches.map((p) => (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSku(p.id);
+                    setSupplier(p.supplier);
+                  }}
+                  className="flex w-full items-center justify-between gap-3 p-3 text-left text-sm hover:bg-slate-50"
+                >
+                  <span className="min-w-0 truncate">
+                    <b className="text-[#12285C]">{p.name}</b>
+                    <span className="ml-2 text-xs text-slate-400">{p.id}</span>
+                  </span>
+                  <span className="shrink-0 text-xs text-slate-500">
+                    stok {live[p.id].stock.toLocaleString("id-ID")}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <input
+          id="grn-qty"
+          value={qty}
+          onChange={(e) => setQty(e.target.value.replace(/\D/g, ""))}
+          className="field"
+          inputMode="numeric"
+          placeholder="Jumlah unit"
+          aria-label="Jumlah unit"
+        />
+        <input
+          id="grn-date"
+          type="date"
+          max={today}
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          className="field"
+          aria-label="Tanggal terima"
+        />
+        <input
+          id="grn-doc"
+          value={docNo}
+          onChange={(e) => setDocNo(e.target.value)}
+          className="field"
+          placeholder="No. surat jalan / faktur"
+          aria-label="Nomor surat jalan"
+        />
+        <input
+          id="grn-supplier"
+          value={supplier}
+          onChange={(e) => setSupplier(e.target.value)}
+          className="field"
+          placeholder="Supplier"
+          aria-label="Supplier"
+        />
+      </div>
+      <input
+        id="grn-note"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        className="field"
+        placeholder="Catatan (opsional), mis. kondisi kardus"
+        aria-label="Catatan"
+      />
+      {picked && (
+        <p className="text-xs text-slate-500">
+          Stok kini {live[picked.id].stock.toLocaleString("id-ID")} unit
+          {n > 0 && (
+            <b className="text-[#12285C]">
+              {" "}
+              → {(live[picked.id].stock + n).toLocaleString("id-ID")} unit
+            </b>
+          )}{" "}
+          • minimum {picked.stockMin.toLocaleString("id-ID")}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          disabled={!valid}
+          className="min-h-11 rounded-xl bg-[#FF7A1A] px-6 text-sm font-bold text-white disabled:opacity-40"
+        >
+          Catat penerimaan
+        </button>
+        {done && (
+          <p role="status" className="text-xs font-bold text-emerald-700">
+            {done}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function ReceiptHistory({ branch, canVoid }: { branch?: string; canVoid: boolean }) {
+  const receipts = useReceipts();
+  const live = useLiveStock();
+  const list = receipts.filter((r) => !branch || r.branch === branch);
+  const [error, setError] = useState("");
+  const nameOf = (sku: string) => products.find((p) => p.id === sku)?.name ?? sku;
+  if (!list.length)
+    return (
+      <p className={`${card} p-5 text-sm text-slate-500`}>
+        Belum ada penerimaan barang yang dicatat dari website.
+      </p>
+    );
+  return (
+    <div className="space-y-2">
+      {error && (
+        <p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs font-bold text-amber-800">
+          {error}
+        </p>
+      )}
+      <div className={`${card} overflow-x-auto`}>
+        <table className="w-full min-w-[820px] text-left text-sm">
+          <thead className="bg-[#F4F6FA] text-xs text-slate-500">
+            <tr>
+              <th className="p-3">Tanggal</th>
+              <th className="p-3">Produk</th>
+              <th className="p-3 text-right">Jumlah</th>
+              <th className="p-3">Surat jalan</th>
+              <th className="p-3">Supplier</th>
+              <th className="p-3">Cabang</th>
+              <th className="p-3">Status</th>
+              {canVoid && <th className="p-3 text-right">Aksi</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((r: StockReceipt) => (
+              <tr
+                key={r.id}
+                className={`border-t border-slate-100 tabular-nums ${r.voided ? "opacity-50" : ""}`}
+              >
+                <td className="p-3 text-xs text-slate-500">{dateId(r.date)}</td>
+                <td className="max-w-[240px] p-3">
+                  <strong className="block truncate text-[#12285C]">{nameOf(r.sku)}</strong>
+                  <span className="text-xs text-slate-400">
+                    {r.id} • {r.sku}
+                    {r.note ? ` • ${r.note}` : ""}
+                  </span>
+                </td>
+                <td className="p-3 text-right font-bold">+{r.qty.toLocaleString("id-ID")}</td>
+                <td className="p-3">{r.docNo}</td>
+                <td className="p-3 text-slate-500">{r.supplier}</td>
+                <td className="p-3 text-slate-500">{r.branch}</td>
+                <td className="p-3">
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${r.voided ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-700"}`}
+                  >
+                    {r.voided ? "Dibatalkan" : "Diterima"}
+                  </span>
+                </td>
+                {canVoid && (
+                  <td className="p-3 text-right">
+                    {!r.voided && (
+                      <button
+                        onClick={() => {
+                          if (live[r.sku].stock - r.qty < 0) {
+                            setError(
+                              `Tidak bisa dibatalkan: ${r.qty} unit dari penerimaan ini sudah terjual, stok akan jadi minus.`,
+                            );
+                            return;
+                          }
+                          setError("");
+                          voidReceipt(r.id);
+                        }}
+                        className="min-h-9 px-2 text-xs font-bold text-[#FF7A1A]"
+                      >
+                        Batalkan
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function AdminStock({ branch, role }: { branch?: string; role?: string }) {
   const [status, setStatus] = useState("Semua");
   const [cat, setCat] = useState("Semua");
   const [q, setQ] = useState("");
@@ -84,11 +354,13 @@ export function AdminStock({ branch }: { branch?: string }) {
   const stockValue = rows.reduce((t, { p, s }) => t + s.stock * p.cost, 0);
   const out = rows.reduce((t, r) => t + r.s.out, 0);
   const back = rows.reduce((t, r) => t + r.s.back, 0);
+  const received = rows.reduce((t, r) => t + r.s.received, 0);
   return (
     <div className="space-y-5">
+      {role === "kacab" && branch && <ReceiveForm branch={branch} />}
       <p className="text-xs leading-5 text-slate-500">
         Titik awal: “Stok Akhir” sheet Stok Inventory per 31 Desember 2027. Stok kini = stok awal −
-        unit pesanan web + unit retur yang masih layak jual (alasan:{" "}
+        unit pesanan web + penerimaan barang supplier + unit retur yang masih layak jual (alasan:{" "}
         {RESALEABLE_REASONS.join(", ").toLowerCase()}). Barang retur rusak tidak kembali ke stok
         jual. Status dan order ulang memakai rumus Excel: cukup &lt; {params.coverTarget} bulan =
         menipis, ≥ {params.overstock} bulan = overstock, order ulang = rata-rata jual × (
@@ -110,8 +382,9 @@ export function AdminStock({ branch }: { branch?: string }) {
           </button>
         ))}
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Stat label="Keluar (pesanan web)" value={`${out.toLocaleString("id-ID")} unit`} />
+        <Stat label="Masuk (supplier)" value={`${received.toLocaleString("id-ID")} unit`} />
         <Stat label="Masuk (retur layak jual)" value={`${back.toLocaleString("id-ID")} unit`} />
         <Stat label="Nilai stok (harga beli)" value={formatPrice(stockValue)} />
         <Stat label="Estimasi biaya order ulang" value={formatPrice(reorderCost)} />
@@ -156,6 +429,7 @@ export function AdminStock({ branch }: { branch?: string }) {
               <th className="p-3">Produk</th>
               <th className="p-3 text-right">Stok Excel</th>
               <th className="p-3 text-right">Keluar web</th>
+              <th className="p-3 text-right">Masuk supplier</th>
               <th className="p-3 text-right">Retur masuk</th>
               <th className="p-3 text-right">Stok kini</th>
               <th className="p-3 text-right">Minimum</th>
@@ -176,6 +450,9 @@ export function AdminStock({ branch }: { branch?: string }) {
                 <td className="p-3 text-right text-slate-500">{s.base.toLocaleString("id-ID")}</td>
                 <td className="p-3 text-right">
                   {s.out ? `−${s.out.toLocaleString("id-ID")}` : "-"}
+                </td>
+                <td className="p-3 text-right">
+                  {s.received ? `+${s.received.toLocaleString("id-ID")}` : "-"}
                 </td>
                 <td className="p-3 text-right">
                   {s.back ? `+${s.back.toLocaleString("id-ID")}` : "-"}
@@ -209,6 +486,10 @@ export function AdminStock({ branch }: { branch?: string }) {
           </tbody>
         </table>
         {list.length === 0 && <p className="p-6 text-sm text-slate-500">Tidak ada produk.</p>}
+      </div>
+      <div className="space-y-2">
+        <h3 className="font-heading font-bold text-[#12285C]">Riwayat penerimaan barang</h3>
+        <ReceiptHistory branch={branch} canVoid={role === "kacab"} />
       </div>
     </div>
   );
