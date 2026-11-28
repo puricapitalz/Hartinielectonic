@@ -17,6 +17,7 @@ import {
   CircleHelp,
   CreditCard,
   Drill,
+  Gift,
   Heart,
   Headphones,
   Laptop,
@@ -35,9 +36,11 @@ import {
   ShoppingBag,
   ShoppingCart,
   Smartphone,
+  Snowflake,
   Sparkles,
   Star,
   Store,
+  TreePine,
   Truck,
   Tv,
   UserRound,
@@ -157,27 +160,34 @@ const navItems: Array<[string, Page]> = [
   ["Kontak", "contact"],
 ];
 
-const promoSlides = [
+type PromoSlide = {
+  eyebrow: string;
+  title: string;
+  text: string;
+  label: string;
+  gradient: string;
+  /** flyer siap pakai; bila ada, banner menampilkan gambar ini utuh */
+  image?: string;
+  alt?: string;
+};
+
+/** Dua flyer landing page: periode Natal & Tahun Baru 1-31 Desember 2027. */
+const promoSlides: PromoSlide[] = [
   {
-    eyebrow: "PROMO KELUARGA HARTINI",
-    title: "Rumah makin lengkap, hati makin tenang.",
-    text: "Diskon hingga 15% untuk elektronik rumah tangga pilihan. Ambil di toko gratis, kirim ke rumah mulai Rp75.000.",
-    label: "Promo Lebaran",
-    gradient: "from-[#12285C] via-[#173875] to-[#2258A6]",
+    eyebrow: "PROMO NATAL & TAHUN BARU",
+    title: "Diskon up to 25%, tanpa minimum belanja.",
+    text: "Berlaku 1-31 Desember 2027 untuk TV, laptop, mesin cuci, kulkas, dan produk pilihan pendukung perayaan Natal.",
+    label: "Diskon s.d. 25%",
+    gradient: "from-[#0B1C42] via-[#12285C] to-[#2258A6]",
+    image: `${import.meta.env.BASE_URL}promo-natal-2027.jpg`,
+    alt: "Promo Natal dan Tahun Baru HARTINI, diskon hingga 25 persen tanpa minimum belanja, 1 sampai 31 Desember 2027",
   },
   {
-    eyebrow: "HARBOLNAS 12.12",
-    title: "Harga spesial, waktunya upgrade.",
-    text: "Flash sale smartphone, laptop, dan smart TV dengan stok terbatas di seluruh cabang.",
-    label: "Diskon s.d. 15%",
-    gradient: "from-[#7A2B13] via-[#C14D18] to-[#FF7A1A]",
-  },
-  {
-    eyebrow: "CICILAN 0%",
-    title: "Bawa pulang sekarang, bayar lebih ringan.",
-    text: "Tenor 3, 6, atau 12 bulan bunga 0% lewat bank, multifinance, atau kredit internal toko.",
-    label: "Mulai Rp 200 ribuan",
-    gradient: "from-[#0A4F4A] via-[#087C72] to-[#14A897]",
+    eyebrow: "KELENGKAPAN NATAL & TAHUN BARU",
+    title: "Lengkapi malam Natal & Tahun Baru.",
+    text: "Satu malam kumpul, semua perlengkapannya siap: Smart TV untuk nonton bareng, audio untuk lagu Natal, kulkas dan air fryer untuk hidangan tahun baru.",
+    label: "Paket Kumpul Keluarga",
+    gradient: "from-[#13351F] via-[#0E4A2B] to-[#1C7A4A]",
   },
 ];
 
@@ -380,9 +390,12 @@ const overstock = products
 function ProductCard({
   product,
   addToCart,
+  compare,
 }: {
   product: Product;
   addToCart: (product: Product) => void;
+  /** kontrol kotak "Bandingkan"; tidak dipakai di luar katalog */
+  compare?: { checked: boolean; disabled: boolean; reason?: string; onToggle: () => void };
 }) {
   const soldOut = (useLiveStock()[product.id]?.stock ?? product.stock) <= 0;
   return (
@@ -446,8 +459,162 @@ function ProductCard({
             <MessageCircle size={18} />
           </a>
         </div>
+        {compare && (
+          <label
+            title={compare.reason}
+            className={`mt-3 flex items-center gap-2 text-[11px] font-semibold ${compare.disabled ? "cursor-not-allowed text-slate-300" : "cursor-pointer text-slate-600"}`}
+          >
+            <input
+              type="checkbox"
+              checked={compare.checked}
+              disabled={compare.disabled}
+              onChange={compare.onToggle}
+              className="size-4 accent-[#FF7A1A]"
+            />
+            Bandingkan
+          </label>
+        )}
       </div>
     </article>
+  );
+}
+
+/** Dekorasi Natal tipis di latar flyer kedua. */
+function Snow({ className, size }: { className: string; size: number }) {
+  return <Snowflake className={`pointer-events-none absolute ${className}`} size={size} />;
+}
+
+function PromoBanner({ slide, setSlide }: { slide: number; setSlide: (n: number) => void }) {
+  const promo = promoSlides[slide];
+  return (
+    <div>
+      <div className="relative aspect-[16/9] overflow-hidden rounded-[22px] shadow-[0_24px_55px_rgba(18,40,92,.18)] sm:rounded-[28px]">
+        {promo.image ? (
+          <button
+            onClick={() => go("promo")}
+            className="group block h-full w-full"
+            aria-label={`${promo.label}. Lihat halaman promo`}
+          >
+            <img
+              src={promo.image}
+              alt={promo.alt ?? promo.title}
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+            />
+          </button>
+        ) : (
+          <div className={`relative h-full w-full bg-gradient-to-br ${promo.gradient} text-white`}>
+            <div className="absolute inset-0 opacity-30 [background-image:radial-gradient(circle_at_72%_32%,white_0,transparent_45%)]" />
+            <div className="absolute -left-20 -top-14 h-10 w-[70%] rotate-[-14deg] bg-gradient-to-r from-[#F0C75E] via-[#D79C2A] to-transparent opacity-70 sm:h-14" />
+            <div className="absolute -bottom-12 -right-16 h-9 w-[55%] rotate-[-14deg] bg-gradient-to-l from-[#F0C75E] via-[#D79C2A]/80 to-transparent opacity-60 sm:h-12" />
+            <TreePine
+              className="pointer-events-none absolute right-[4%] top-1/2 -translate-y-1/2 text-white/[.07]"
+              size={420}
+              strokeWidth={0.8}
+            />
+            <Snow className="left-[6%] top-[26%] text-white/25" size={22} />
+            <Snow className="left-[44%] top-[16%] text-white/15" size={16} />
+            <Snow className="bottom-[26%] left-[38%] text-[#F0C75E]/25" size={24} />
+            <Snow className="right-[46%] top-[62%] text-white/15" size={18} />
+            <div className="relative flex h-full flex-col justify-center gap-3 px-5 py-4 sm:gap-5 sm:px-10 sm:py-8 lg:px-16">
+              <div className="flex items-center gap-4 sm:gap-8">
+                <div className="min-w-0 flex-1">
+                  <span className="hidden w-fit items-center gap-1.5 rounded-full border border-[#F0C75E]/50 bg-black/20 px-2.5 py-1 text-[9px] font-bold tracking-wide text-[#F7DD9B] backdrop-blur sm:inline-flex sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs">
+                    <Gift size={13} /> {promo.eyebrow}
+                  </span>
+                  <h1 className="font-heading text-[16px] font-extrabold leading-[1.15] tracking-tight drop-shadow-sm sm:mt-4 sm:text-[34px] lg:text-[46px]">
+                    {promo.title}
+                  </h1>
+                  <p className="mt-1.5 hidden max-w-md text-xs leading-5 text-white/80 sm:mt-4 sm:block sm:text-sm sm:leading-6">
+                    {promo.text}
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2 sm:mt-7 sm:gap-3">
+                    <Button
+                      onClick={() => go("catalog")}
+                      className="min-h-8 px-3 text-[11px] sm:min-h-12 sm:px-6 sm:text-sm"
+                    >
+                      Belanja Sekarang <ArrowRight size={15} />
+                    </Button>
+                    <Button
+                      onClick={() => go("promo")}
+                      variant="outline"
+                      className="hidden border-white/35 bg-white/10 text-white hover:bg-white/20 sm:inline-flex sm:min-h-12 sm:px-6 sm:text-sm"
+                    >
+                      Lihat Promo
+                    </Button>
+                  </div>
+                </div>
+                <div className="shrink-0 text-center">
+                  <span className="block text-[9px] font-bold uppercase tracking-[.22em] text-white/75 sm:text-sm">
+                    Diskon up to
+                  </span>
+                  <strong className="-mt-1 block bg-gradient-to-b from-[#FFF3CF] via-[#F0C75E] to-[#C98C1E] bg-clip-text font-heading text-[66px] font-extrabold leading-[.88] tracking-tight text-transparent drop-shadow-[0_6px_16px_rgba(0,0,0,.35)] sm:text-[140px] lg:text-[186px]">
+                    25%
+                  </strong>
+                  <span className="mt-1 inline-block rounded-full bg-[#F0C75E] px-2.5 py-0.5 text-[9px] font-extrabold text-[#0B1C42] shadow-lg sm:mt-2 sm:px-4 sm:py-1.5 sm:text-xs">
+                    Tanpa minimum belanja
+                  </span>
+                  <span className="mt-1 block text-[9px] font-semibold text-white/70 sm:mt-2 sm:text-xs">
+                    1 - 31 Desember 2027
+                  </span>
+                </div>
+              </div>
+              <div className="hidden items-center gap-2 overflow-hidden rounded-full border border-[#F0C75E]/50 bg-black/20 px-3 py-1.5 text-[9px] font-semibold backdrop-blur sm:flex sm:gap-4 sm:px-6 sm:py-3 sm:text-xs">
+                <Star size={13} className="shrink-0 fill-[#F0C75E] text-[#F0C75E]" />
+                <span className="shrink-0 text-[#F7DD9B]">Kelengkapan perayaan</span>
+                <span className="hidden h-4 w-px shrink-0 bg-white/20 sm:block" />
+                <span className="flex min-w-0 items-center gap-2 truncate text-white/85 sm:gap-4">
+                  <span className="flex items-center gap-1.5">
+                    <Tv size={14} /> Smart TV
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <Headphones size={14} /> Home Audio
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <Refrigerator size={14} /> Kulkas
+                  </span>
+                  <span className="hidden items-center gap-1.5 sm:flex">
+                    <WashingMachine size={14} /> Mesin Cuci
+                  </span>
+                  <span className="hidden items-center gap-1.5 sm:flex">
+                    <Zap size={14} /> Air Fryer
+                  </span>
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="mt-3 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          {promoSlides.map((p, index) => (
+            <button
+              key={p.label}
+              onClick={() => setSlide(index)}
+              className={`h-2 rounded-full transition-all ${index === slide ? "w-8 bg-[#12285C]" : "w-2 bg-slate-300"}`}
+              aria-label={`Tampilkan flyer ${index + 1}: ${p.label}`}
+              aria-current={index === slide}
+            />
+          ))}
+          <span className="ml-2 text-xs font-semibold text-slate-500">{promo.label}</span>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setSlide((slide - 1 + promoSlides.length) % promoSlides.length)}
+            className="icon-button size-10 border border-slate-200"
+            aria-label="Flyer sebelumnya"
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <button
+            onClick={() => setSlide((slide + 1) % promoSlides.length)}
+            className="icon-button size-10 border border-slate-200"
+            aria-label="Flyer berikutnya"
+          >
+            <ArrowRight size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -485,61 +652,7 @@ function HomePage({ addToCart }: { addToCart: (product: Product) => void }) {
               Cari
             </Button>
           </form>
-          <div
-            className={`relative overflow-hidden rounded-[28px] bg-gradient-to-br ${promoSlides[slide].gradient} min-h-[410px] text-white shadow-[0_24px_55px_rgba(18,40,92,.18)] sm:min-h-[390px]`}
-          >
-            <div className="absolute inset-0 opacity-20 [background-image:radial-gradient(circle_at_75%_30%,white_0,transparent_35%),linear-gradient(120deg,transparent_45%,white_45%,transparent_46%)]" />
-            <div className="absolute -bottom-24 -right-20 size-[340px] rounded-full border-[70px] border-white/10 sm:size-[460px]" />
-            <div className="relative flex min-h-[410px] max-w-2xl flex-col justify-center px-6 py-16 sm:min-h-[390px] sm:px-12 lg:px-16">
-              <div className="mb-5 inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold backdrop-blur">
-                <Sparkles size={14} /> {promoSlides[slide].eyebrow}
-              </div>
-              <h1 className="font-heading text-3xl font-extrabold leading-[1.13] tracking-tight sm:text-5xl">
-                {promoSlides[slide].title}
-              </h1>
-              <p className="mt-4 max-w-xl text-sm leading-6 text-white/75 sm:text-base">
-                {promoSlides[slide].text}
-              </p>
-              <div className="mt-7 flex flex-wrap gap-3">
-                <Button onClick={() => go("promo")}>
-                  Lihat Promo <ArrowRight size={17} />
-                </Button>
-                <Button
-                  onClick={() => go("catalog")}
-                  className="border-white/25 bg-white/10 text-white hover:bg-white/20"
-                  variant="outline"
-                >
-                  Belanja Sekarang
-                </Button>
-              </div>
-            </div>
-            <div className="absolute bottom-5 left-6 flex items-center gap-2 sm:left-12 lg:left-16">
-              {promoSlides.map((_, index) => (
-                <button
-                  key={index}
-                  onClick={() => setSlide(index)}
-                  className={`h-2 rounded-full transition-all ${index === slide ? "keep-white w-8 bg-white" : "w-2 bg-white/45"}`}
-                  aria-label={`Tampilkan banner ${index + 1}`}
-                />
-              ))}
-            </div>
-            <div className="absolute bottom-5 right-5 hidden gap-2 sm:flex">
-              <button
-                onClick={() => setSlide((slide - 1 + promoSlides.length) % promoSlides.length)}
-                className="grid size-10 place-items-center rounded-full border border-white/20 bg-white/10 backdrop-blur hover:bg-white/20"
-                aria-label="Banner sebelumnya"
-              >
-                <ArrowLeft size={18} />
-              </button>
-              <button
-                onClick={() => setSlide((slide + 1) % promoSlides.length)}
-                className="grid size-10 place-items-center rounded-full border border-white/20 bg-white/10 backdrop-blur hover:bg-white/20"
-                aria-label="Banner berikutnya"
-              >
-                <ArrowRight size={18} />
-              </button>
-            </div>
-          </div>
+          <PromoBanner slide={slide} setSlide={setSlide} />
         </div>
       </section>
 
@@ -816,6 +929,217 @@ function BranchMini({ branch }: { branch: (typeof branches)[number] }) {
   );
 }
 
+/** Satu baris perbandingan; tanda centang menandai nilai yang lebih unggul. */
+function CompareRow({
+  label,
+  a,
+  b,
+  better,
+}: {
+  label: string;
+  a: ReactNode;
+  b: ReactNode;
+  /** "a" | "b" bila salah satu lebih unggul, kosong bila setara/tak dinilai */
+  better?: "a" | "b";
+}) {
+  const cell = (value: ReactNode, side: "a" | "b") => (
+    <td
+      className={`border-t border-slate-100 p-3 align-top text-sm ${better === side ? "font-bold text-[#12285C]" : "text-slate-600"}`}
+    >
+      <span className="flex items-start gap-1.5">
+        {better === side && <Check size={14} className="mt-0.5 shrink-0 text-emerald-600" />}
+        <span className="min-w-0">{value}</span>
+      </span>
+    </td>
+  );
+  return (
+    <tr>
+      <th className="border-t border-slate-100 p-3 text-left align-top text-[11px] font-bold uppercase tracking-wide text-slate-400">
+        {label}
+      </th>
+      {cell(a, "a")}
+      {cell(b, "b")}
+    </tr>
+  );
+}
+
+function CompareDialog({
+  items,
+  onClose,
+  addToCart,
+}: {
+  items: [Product, Product];
+  onClose: () => void;
+  addToCart: (product: Product) => void;
+}) {
+  const live = useLiveStock();
+  const [a, b] = items;
+  const pick = (x: number, y: number, bigger: boolean): "a" | "b" | undefined =>
+    x === y ? undefined : (bigger ? x > y : x < y) ? "a" : "b";
+  const stockA = live[a.id]?.stock ?? a.stock;
+  const stockB = live[b.id]?.stock ?? b.stock;
+  const rate = (p: Product) =>
+    p.reviewCount ? `${p.rating.toFixed(1)} dari ${p.reviewCount} ulasan` : "Belum ada ulasan";
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Perbandingan ${a.name} dan ${b.name}`}
+      className="fixed inset-0 z-[85] grid place-items-center bg-slate-950/50 p-3 sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+          <div>
+            <h2 className="font-heading text-lg font-bold text-[#12285C]">Bandingkan Produk</h2>
+            <p className="text-xs text-slate-500">Kategori {a.category}</p>
+          </div>
+          <button onClick={onClose} className="icon-button" aria-label="Tutup perbandingan">
+            <X size={20} />
+          </button>
+        </div>
+        <table className="w-full table-fixed">
+          <thead>
+            <tr>
+              <th className="w-[86px] p-3 sm:w-[132px]" />
+              {[a, b].map((p) => (
+                <th key={p.id} className="p-3 text-left align-top">
+                  <ProductVisual product={p} className="aspect-[4/3] w-full rounded-xl" />
+                  <button
+                    onClick={() => {
+                      onClose();
+                      go("detail", p.id);
+                    }}
+                    className="mt-2 block text-left font-heading text-sm font-bold leading-5 text-[#12285C] hover:text-[#FF7A1A]"
+                  >
+                    {p.name}
+                  </button>
+                  <span className="text-[11px] font-normal text-slate-400">{p.brand}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <CompareRow
+              label="Harga"
+              a={formatPrice(a.price)}
+              b={formatPrice(b.price)}
+              better={pick(a.price, b.price, false)}
+            />
+            <CompareRow
+              label="Rating"
+              a={rate(a)}
+              b={rate(b)}
+              better={pick(a.rating, b.rating, true)}
+            />
+            <CompareRow
+              label="Terjual"
+              a={`${a.sold.toLocaleString("id-ID")} unit`}
+              b={`${b.sold.toLocaleString("id-ID")} unit`}
+              better={pick(a.sold, b.sold, true)}
+            />
+            <CompareRow
+              label="Stok"
+              a={stockA > 0 ? `${stockA.toLocaleString("id-ID")} unit` : "Habis"}
+              b={stockB > 0 ? `${stockB.toLocaleString("id-ID")} unit` : "Habis"}
+              better={pick(stockA, stockB, true)}
+            />
+            <CompareRow
+              label="Garansi"
+              a={`${a.warranty} bulan`}
+              b={`${b.warranty} bulan`}
+              better={pick(a.warranty, b.warranty, true)}
+            />
+            <CompareRow
+              label="Cicilan 12 bulan"
+              a={`${formatPrice(Math.ceil(a.price / 12))}/bulan`}
+              b={`${formatPrice(Math.ceil(b.price / 12))}/bulan`}
+              better={pick(a.price, b.price, false)}
+            />
+            <CompareRow label="Spesifikasi" a={a.spec} b={b.spec} />
+            <CompareRow label="Supplier" a={a.supplier} b={b.supplier} />
+            <tr>
+              <th />
+              {[a, b].map((p) => (
+                <td key={p.id} className="border-t border-slate-100 p-3">
+                  <Button
+                    onClick={() => addToCart(p)}
+                    disabled={(live[p.id]?.stock ?? p.stock) <= 0}
+                    className="w-full px-2 text-xs"
+                  >
+                    <ShoppingCart size={15} />{" "}
+                    {(live[p.id]?.stock ?? p.stock) <= 0 ? "Habis" : "Tambah"}
+                  </Button>
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+        <p className="px-5 pb-5 pt-1 text-[11px] text-slate-400">
+          Tanda centang menandai nilai yang lebih unggul. Spesifikasi dan supplier tidak dinilai.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function CompareBar({
+  items,
+  category,
+  onOpen,
+  onRemove,
+  onClear,
+}: {
+  items: Product[];
+  category: string;
+  onOpen: () => void;
+  onRemove: (id: string) => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-10px_30px_rgba(18,40,92,.12)] backdrop-blur sm:px-6">
+      <div className="container flex flex-wrap items-center gap-3 px-0 pr-16 sm:pr-20">
+        <span className="hidden text-xs font-bold uppercase tracking-wide text-slate-400 sm:inline">
+          Bandingkan
+        </span>
+        <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+          {items.map((p) => (
+            <span
+              key={p.id}
+              className="flex max-w-[200px] items-center gap-2 rounded-full bg-[#F4F6FA] py-1 pl-3 pr-1 text-xs font-semibold text-[#12285C]"
+            >
+              <span className="truncate">{p.name}</span>
+              <button
+                onClick={() => onRemove(p.id)}
+                className="grid size-6 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                aria-label={`Hapus ${p.name} dari perbandingan`}
+              >
+                <X size={13} />
+              </button>
+            </span>
+          ))}
+          {items.length === 1 && (
+            <span className="flex items-center text-xs text-slate-500">
+              Pilih 1 produk lagi dari kategori {category}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="ghost" onClick={onClear} className="min-h-10 px-3 text-xs">
+            Hapus semua
+          </Button>
+          <Button onClick={onOpen} disabled={items.length < 2} className="min-h-10 px-5 text-xs">
+            Bandingkan ({items.length}/2)
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CatalogPage({
   initial,
   addToCart,
@@ -831,6 +1155,34 @@ function CatalogPage({
   const [discountOnly, setDiscountOnly] = useState(false);
   const [inStock, setInStock] = useState(false);
   const [mobileFilter, setMobileFilter] = useState(false);
+  // Bandingkan: maksimal 2 produk dan harus satu kategori.
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const compareItems = compareIds
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is Product => !!p);
+  const compareCategory = compareItems[0]?.category ?? "";
+  const toggleCompare = (p: Product) =>
+    setCompareIds((ids) =>
+      ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id].slice(0, 2),
+    );
+  const compareFor = (p: Product) => {
+    const checked = compareIds.includes(p.id);
+    const full = compareIds.length >= 2;
+    const otherCategory = !!compareCategory && compareCategory !== p.category;
+    return {
+      checked,
+      disabled: !checked && (full || otherCategory),
+      reason: checked
+        ? undefined
+        : otherCategory
+          ? `Hanya bisa membandingkan sesama kategori ${compareCategory}`
+          : full
+            ? "Maksimal 2 produk. Hapus salah satu dulu."
+            : undefined,
+      onToggle: () => toggleCompare(p),
+    };
+  };
   const brands = [...new Set(products.map((p) => p.brand))].sort();
   const live = useLiveStock();
   const filtered = useMemo(() => {
@@ -951,7 +1303,12 @@ function CatalogPage({
             {filtered.length > 0 ? (
               <div className="product-grid">
                 {filtered.map((product) => (
-                  <ProductCard key={product.id} product={product} addToCart={addToCart} />
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    addToCart={addToCart}
+                    compare={compareFor(product)}
+                  />
                 ))}
               </div>
             ) : (
@@ -960,6 +1317,25 @@ function CatalogPage({
           </div>
         </div>
       </div>
+      {compareItems.length > 0 && (
+        <CompareBar
+          items={compareItems}
+          category={compareCategory}
+          onOpen={() => setCompareOpen(true)}
+          onRemove={(id) => setCompareIds((ids) => ids.filter((x) => x !== id))}
+          onClear={() => {
+            setCompareIds([]);
+            setCompareOpen(false);
+          }}
+        />
+      )}
+      {compareOpen && compareItems.length === 2 && (
+        <CompareDialog
+          items={[compareItems[0], compareItems[1]]}
+          addToCart={addToCart}
+          onClose={() => setCompareOpen(false)}
+        />
+      )}
       {mobileFilter && (
         <div
           className="fixed inset-0 z-[70] bg-slate-950/40 lg:hidden"
@@ -1516,15 +1892,20 @@ function CheckoutPage({
   const [address, setAddress] = useState(me.address);
   const [destCity, setDestCity] = useState(me.city);
   const [destProvince, setDestProvince] = useState(provinceOf(me));
-  // cabang pengirim mengikuti alamat tujuan, kecuali pembeli memilih sendiri
-  const [pickedBranch, setPickedBranch] = useState<string | null>(null);
+  // Cabang pengirim ditentukan sistem (terdekat dari alamat tujuan) dan tidak bisa
+  // dipilih pembeli. Yang bisa dipilih hanya cabang tempat mengambil barang sendiri.
+  const [pickupBranch, setPickupBranch] = useState(
+    branches.some((b) => b.branch === me.branch) ? me.branch : "Jakarta",
+  );
   const [delivery, setDelivery] = useState<Order["delivery"]>("Kirim ke alamat");
   const [payment, setPayment] = useState("Transfer Bank");
   const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.qty, 0);
   const auto = nearestBranch(destCity, destProvince);
-  const branch = pickedBranch ?? auto.branch;
-  const from = branches.find((b) => b.branch === branch) ?? auto;
-  const quote = quoteShipping(from, destCity || "-", destProvince);
+  const pickup = branches.find((b) => b.branch === pickupBranch) ?? auto;
+  const ship = delivery === "Kirim ke alamat";
+  const from = ship ? auto : pickup;
+  const branch = from.branch;
+  const quote = quoteShipping(auto, destCity || "-", destProvince);
   const tariff = quote.tariff;
   const shippingFee = delivery === "Kirim ke alamat" ? tariff.fee : 0;
   const submit = (e: FormEvent) => {
@@ -1606,7 +1987,7 @@ function CheckoutPage({
                   label={item}
                   text={
                     item.startsWith("Kirim")
-                      ? `Mulai ${formatPrice(tariffs[0].fee)}`
+                      ? `Dari cabang terdekat, mulai ${formatPrice(tariffs[0].fee)}`
                       : "Gratis, pilih dari 20 cabang"
                   }
                 />
@@ -1640,22 +2021,26 @@ function CheckoutPage({
                 </label>
               </div>
             )}
-            <label className="mt-4 block text-xs font-extrabold uppercase tracking-wide text-slate-500">
-              {delivery === "Ambil di toko" ? "Cabang pengambilan" : "Cabang pengirim"}
-              <select
-                id="co-branch"
-                value={branch}
-                onChange={(e) => setPickedBranch(e.target.value)}
-                className="field mt-2 font-normal normal-case tracking-normal"
-              >
-                {branches.map((b) => (
-                  <option key={b.code} value={b.branch}>
-                    {b.branch}, {b.province}
-                    {b.branch === auto.branch ? " (terdekat)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!ship && (
+              <label className="mt-4 block text-xs font-extrabold uppercase tracking-wide text-slate-500">
+                Cabang pengambilan
+                <select
+                  id="co-branch"
+                  value={pickupBranch}
+                  onChange={(e) => setPickupBranch(e.target.value)}
+                  className="field mt-2 font-normal normal-case tracking-normal"
+                >
+                  {branches.map((b) => (
+                    <option key={b.code} value={b.branch}>
+                      {b.branch}, {b.province}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-2 block text-[11px] font-normal normal-case tracking-normal text-slate-500">
+                  Barang disiapkan di cabang ini. Gratis, tanpa ongkir.
+                </span>
+              </label>
+            )}
             {delivery === "Kirim ke alamat" && (
               <div
                 role="status"
@@ -1663,20 +2048,15 @@ function CheckoutPage({
               >
                 <span className="min-w-0">
                   <strong className="block text-[#12285C]">
-                    {tariff.code} · {tariff.name}
+                    Dikirim dari Cabang {auto.branch} · {tariff.code} {tariff.name}
                   </strong>
                   <span className="text-xs text-slate-500">
                     {quote.reason}. {tariff.sla}.
                   </span>
-                  {branch !== auto.branch && (
-                    <button
-                      type="button"
-                      onClick={() => setPickedBranch(null)}
-                      className="mt-1 block text-xs font-bold text-[#FF7A1A]"
-                    >
-                      Kirim dari cabang terdekat ({auto.branch}) agar ongkir lebih murah
-                    </button>
-                  )}
+                  <span className="mt-1 block text-[11px] text-slate-500">
+                    Cabang pengirim ditentukan otomatis: HARTINI selalu mengirim dari cabang
+                    terdekat dengan alamat tujuan.
+                  </span>
                 </span>
                 <strong className="shrink-0 font-heading text-lg text-[#12285C]">
                   {formatPrice(tariff.fee)}
@@ -1987,9 +2367,12 @@ function PromoPage() {
                 <span className="rounded-full bg-[#FF7A1A] px-3 py-1.5 text-xs font-bold">
                   PROMO TERBATAS
                 </span>
-                <h2 className="mt-5 font-heading text-3xl font-bold">Pekan Elektronik Keluarga</h2>
+                <h2 className="mt-5 font-heading text-3xl font-bold">
+                  Promo Natal &amp; Tahun Baru
+                </h2>
                 <p className="mt-3 max-w-xl text-sm leading-6 text-white/65">
-                  Hemat hingga 15% untuk TV, kulkas, mesin cuci, AC, dan peralatan dapur pilihan.
+                  Diskon hingga 25% tanpa minimum belanja, 1 - 31 Desember 2027. Berlaku untuk TV,
+                  audio, kulkas, mesin cuci, dan peralatan dapur pendukung perayaan.
                 </p>
               </div>
               <div>
@@ -2019,15 +2402,23 @@ function PromoPage() {
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {promoSlides
               .concat([
-                { ...promoSlides[0], label: "Ambil di Toko Gratis" },
+                { ...promoSlides[0], image: undefined, label: "Ambil di Toko Gratis" },
                 { ...promoSlides[1], label: "Trade-in" },
               ])
               .map((promo, i) => (
                 <article key={i} className="overflow-hidden rounded-2xl border border-slate-200">
-                  <div className={`h-36 bg-gradient-to-br ${promo.gradient} p-5 text-white`}>
-                    <span className="text-xs font-bold text-white/60">{promo.eyebrow}</span>
-                    <h2 className="mt-2 font-heading text-xl font-bold">{promo.label}</h2>
-                  </div>
+                  {promo.image ? (
+                    <img
+                      src={promo.image}
+                      alt={promo.alt ?? promo.title}
+                      className="h-36 w-full object-cover"
+                    />
+                  ) : (
+                    <div className={`h-36 bg-gradient-to-br ${promo.gradient} p-5 text-white`}>
+                      <span className="text-xs font-bold text-white/60">{promo.eyebrow}</span>
+                      <h2 className="mt-2 font-heading text-xl font-bold">{promo.label}</h2>
+                    </div>
+                  )}
                   <div className="p-5">
                     <h3 className="font-heading font-bold text-[#12285C]">{promo.title}</h3>
                     <p className="mt-2 text-sm leading-6 text-slate-500">{promo.text}</p>
