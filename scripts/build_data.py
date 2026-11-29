@@ -9,7 +9,7 @@ Menghasilkan:
     public/data/customers-2027.json pelanggan (sheet Pelanggan)
     public/data/reviews-2027.json  ulasan (dibentuk dari pengiriman selesai & retur)
     public/data/recon-2027.json    angka rekonsiliasi Excel vs web
-    public/data/invoices-2027.json faktur: no invoice (PK), id pelanggan, nama sales, cabang
+    public/data/invoices-2027.json faktur lengkap: kepala + baris barang per nomor invoice
 
 Ulasan TIDAK ada di Excel. Script membuatnya secara deterministik:
   - transaksi yang pengirimannya Selesai  -> bintang 3-5
@@ -294,40 +294,101 @@ def main(xlsx):
     }
 
     # ---------- faktur ----------
-    # Sheet Invoice tidak memuat nama sales; nama diambil dari sheet Data Penjualan
-    # lewat No Referensi: Penjualan -> nomor transaksi, Cicilan -> No Kontrak,
-    # Layanan -> No Order Layanan, keduanya menunjuk balik ke nomor transaksi.
+    # Faktur lengkap: kepala (no invoice sebagai kunci utama, pelanggan, tanggal,
+    # tanggal kirim, via, salesman) + baris barang/jasa (kode, nama, qty, harga, total).
+    # Sheet Invoice tidak memuat nama sales maupun baris barang, jadi keduanya diambil
+    # lewat kolom No Referensi: Penjualan -> nomor transaksi di Data Penjualan 2027,
+    # Cicilan -> No Kontrak -> nomor transaksi, Layanan -> No Order Layanan -> sheet
+    # Detail Transaksi Layanan.
+    TL = x["Transaksi Layanan"]
+    DTL = x["Detail Transaksi Layanan"]
     sales_of = dict(zip(S["Nomor Transaksi"], S["Sales"]))
     kontrak_trx = dict(zip(KC["No Kontrak"], KC["Nomor Transaksi"]))
-    layanan_trx = dict(
-        zip(
-            x["Transaksi Layanan"]["No Order Layanan"],
-            x["Transaksi Layanan"]["Nomor Transaksi Terkait"],
-        )
-    )
-
-    def invoice_sales(jenis, ref):
-        trx_no = (
-            ref
-            if jenis == "Penjualan"
-            else kontrak_trx.get(ref) if jenis == "Cicilan" else layanan_trx.get(ref)
-        )
-        if trx_no is None or pd.isna(trx_no):
-            return ""
-        return sales_of.get(trx_no, "")
-
-    # [no invoice (PK), id pelanggan, nama sales, cabang]; cabang hanya dipakai untuk
-    # membatasi tampilan kepala cabang, bukan kolom yang ditampilkan.
-    invoices = [
-        [
-            r["No Invoice / Faktur"],
-            r["ID Pelanggan"],
-            invoice_sales(r["Jenis Invoice"], r["No Referensi"]),
-            r["Cabang"],
+    layanan_trx = dict(zip(TL["No Order Layanan"], TL["Nomor Transaksi Terkait"]))
+    svc_order = {
+        r["No Order Layanan"]: r for _, r in TL.iterrows()
+    }
+    # baris transaksi penjualan: 1 nota = 1 SKU (grain sheet Data Penjualan)
+    trx_line = {}
+    for _, r in S.iterrows():
+        qty = num(r["Quantity (Unit Terjual)"]) or 1
+        omzet = num(r["Omzet (Rp)"])
+        trx_line[r["Nomor Transaksi"]] = [
+            r["SKU"],
+            r["Nama Produk"],
+            qty,
+            round(omzet / qty),  # harga satuan setelah diskon, agar qty x harga = total
+            omzet,
         ]
-        for _, r in I.iterrows()
-    ]
-    no_sales = sum(1 for v in invoices if not v[2])
+    # baris order layanan (bisa lebih dari satu per order)
+    svc_lines = {}
+    for _, r in DTL.iterrows():
+        svc_lines.setdefault(r["No Order Layanan"], []).append(
+            [
+                r["Kode Layanan"],
+                r["Nama Layanan"],
+                num(r["Qty"]) or 1,
+                num(r["Biaya Satuan (Rp)"]),
+                num(r["Subtotal (Rp)"]),
+            ]
+        )
+    ship_names = {t["code"]: t["name"] for t in tariffs}
+
+    def ref_trx(jenis, ref):
+        """Nomor transaksi penjualan di balik sebuah faktur."""
+        t = ref if jenis == "Penjualan" else kontrak_trx.get(ref) if jenis == "Cicilan" else layanan_trx.get(ref)
+        return None if t is None or (isinstance(t, float) and pd.isna(t)) or pd.isna(t) else t
+
+    def delivery_of(jenis, ref, trx_no):
+        """(tanggal kirim, via) dari order layanan pengiriman yang terkait."""
+        if jenis == "Layanan":
+            o = svc_order.get(ref)
+            lines = svc_lines.get(ref, [])
+            kirim = next((l for l in lines if l[0] in ship_names), None)
+            if o is not None and kirim:
+                tgl = serial(o["Tanggal Selesai"]) or serial(o["Tanggal Order"])
+                return tgl, ship_names[kirim[0]]
+            return (serial(o["Tanggal Selesai"]) if o is not None else None), "Layanan di tempat"
+        sh = ship.get(trx_no)
+        if sh:
+            return (sh[4] or sh[3]), ship_names.get(sh[1], sh[1])
+        return None, "Dibawa langsung dari toko"
+
+    invoices = []
+    line_gap = 0
+    for _, r in I.iterrows():
+        jenis, ref = r["Jenis Invoice"], r["No Referensi"]
+        trx_no = ref_trx(jenis, ref)
+        lines = svc_lines.get(ref, []) if jenis == "Layanan" else []
+        if not lines and trx_no in trx_line:
+            lines = [trx_line[trx_no]]
+        tgl_kirim, via = delivery_of(jenis, ref, trx_no)
+        total = num(r["Total Tagihan (Rp)"])
+        if lines and abs(sum(l[4] for l in lines) - total) > 1:
+            line_gap += 1
+        invoices.append(
+            [
+                r["No Invoice / Faktur"],
+                r["ID Pelanggan"],
+                cust_name.get(r["ID Pelanggan"], ""),
+                sales_of.get(trx_no, "") if trx_no else "",
+                r["Cabang"],
+                jenis,
+                serial(r["Tanggal Invoice"]),
+                serial(r["Jatuh Tempo"]),
+                tgl_kirim,
+                via,
+                r["Status Pembayaran"],
+                r["Keterangan / Metode"],
+                "" if pd.isna(r["No Faktur Pajak"]) else r["No Faktur Pajak"],
+                total,
+                num(r["DPP (Rp)"]),
+                num(r["PPN (Rp)"]),
+                lines,
+            ]
+        )
+    no_sales = sum(1 for v in invoices if not v[3])
+    no_lines = sum(1 for v in invoices if not v[16])
 
     # ---------- tulis ----------
     gen = ROOT / "src" / "generated"
@@ -343,7 +404,8 @@ def main(xlsx):
     dump(pub / "invoices-2027.json", invoices)
     print(f"produk {len(products)}, cabang {len(branches)}, transaksi {len(rows)}, pelanggan {len(customers)}, "
           f"retur {len(returns)}, pengiriman {len(ship)}, ulasan {len(reviews)}, "
-          f"faktur {len(invoices)} (tanpa nama sales: {no_sales})")
+          f"faktur {len(invoices)} (tanpa nama sales: {no_sales}, tanpa baris: {no_lines}, "
+          f"total baris tak sama dengan tagihan: {line_gap})")
     print(json.dumps(recon, indent=1))
 
 

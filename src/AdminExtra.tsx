@@ -9,7 +9,9 @@ import {
   voidReceipt,
   type StockReceipt,
 } from "./stock";
-import { categories, formatPrice, params, pointsFor, products, tierFor } from "./data";
+import { branches, categories, formatPrice, params, pointsFor, products, tierFor } from "./data";
+import { downloadCsv, serialToDate } from "./finance";
+import { X } from "lucide-react";
 
 const card = "rounded-2xl border border-slate-200 bg-white";
 
@@ -630,13 +632,224 @@ export function AdminCustomers({ branch }: { branch?: string }) {
 }
 
 // ---------- FAKTUR ----------
-/** Satu baris sheet Invoice: [no invoice (PK), id pelanggan, nama sales, cabang]. */
-type InvoiceRow = [string, string, string, string];
+/**
+ * Satu faktur lengkap dari sheet Invoice (kunci utama: nomor invoice).
+ * [0] no invoice, [1] id pelanggan, [2] nama pelanggan, [3] nama sales, [4] cabang,
+ * [5] jenis, [6] tgl (serial), [7] jatuh tempo, [8] tgl kirim|null, [9] via,
+ * [10] status bayar, [11] metode, [12] no faktur pajak, [13] total, [14] DPP,
+ * [15] PPN, [16] baris barang [kode, nama, qty, harga, total].
+ */
+type InvoiceLine = [string, string, number, number, number];
+type InvoiceRow = [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  number,
+  number,
+  number | null,
+  string,
+  string,
+  string,
+  string,
+  number,
+  number,
+  number,
+  InvoiceLine[],
+];
+
+const tgl = (serial: number | null) =>
+  serial == null
+    ? "-"
+    : serialToDate(serial).toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+
+/** Faktur siap cetak, mengikuti format kertas faktur: kepala, baris barang, total. */
+function FakturView({ inv, onClose }: { inv: InvoiceRow; onClose: () => void }) {
+  const cabang = branches.find((b) => b.branch === inv[4]);
+  const field = (label: string, value: string) => (
+    <div className="flex gap-2">
+      <span className="w-24 shrink-0 text-slate-500">{label}</span>
+      <span className="font-semibold text-[#0F1B33]">: {value}</span>
+    </div>
+  );
+  const exportCsv = () => {
+    const rows: Array<Array<string | number>> = [
+      ["FAKTUR HARTINI ELECTRONIC"],
+      ["Nomor Invoice", inv[0]],
+      ["Tanggal", tgl(inv[6])],
+      ["Nama Pelanggan", inv[2]],
+      ["ID Pelanggan", inv[1]],
+      ["Tanggal Kirim", tgl(inv[8])],
+      ["Via", inv[9]],
+      ["Salesman", inv[3]],
+      ["Cabang", inv[4]],
+      ["Jenis Faktur", inv[5]],
+      [inv[5] === "Layanan" ? "Sumber Order" : "Metode Pembayaran", inv[11]],
+      [],
+      ["Kode", "Nama", "Qty", "Harga", "Total"],
+      ...inv[16].map((l) => [l[0], l[1], l[2], l[3], l[4]]),
+      [],
+      ["DPP", inv[14]],
+      ["PPN", inv[15]],
+      ["Total Tagihan", inv[13]],
+      ["Status Pembayaran", inv[10]],
+      ["Jatuh Tempo", tgl(inv[7])],
+      ["No Faktur Pajak", inv[12] || "-"],
+    ];
+    downloadCsv(`faktur-${inv[0]}.csv`, rows);
+  };
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Faktur ${inv[0]}`}
+      className="fixed inset-0 z-[85] grid place-items-center bg-slate-950/50 p-3 sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        className="faktur-print max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="no-print sticky top-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-5 py-3">
+          <h2 className="font-heading font-bold text-[#12285C]">Faktur {inv[0]}</h2>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => window.print()}
+              className="min-h-10 rounded-xl bg-[#12285C] px-4 text-xs font-bold text-white"
+            >
+              Cetak / Simpan PDF
+            </button>
+            <button
+              onClick={exportCsv}
+              className="min-h-10 rounded-xl border border-slate-200 px-4 text-xs font-bold text-[#12285C]"
+            >
+              Unduh CSV
+            </button>
+            <button onClick={onClose} className="icon-button" aria-label="Tutup faktur">
+              <X size={20} />
+            </button>
+          </div>
+        </div>
+        <div className="p-6 text-sm sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#12285C] pb-4">
+            <div>
+              <p className="font-heading text-xl font-extrabold text-[#12285C]">
+                HARTINI ELECTRONIC
+              </p>
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                Cabang {inv[4]}
+                {cabang && (
+                  <>
+                    <br />
+                    {cabang.address}
+                    <br />
+                    Telp. {cabang.phone}
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] font-bold uppercase tracking-[.12em] text-slate-500">
+                No. Invoice
+              </p>
+              <p className="font-heading text-lg font-extrabold text-[#0F1B33]">{inv[0]}</p>
+              <span className="mt-1 inline-block rounded-full bg-[#F4F6FA] px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                Faktur {inv[5]}
+              </span>
+            </div>
+          </div>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[.1em] text-slate-500">
+                Kepada
+              </p>
+              <p className="mt-1 font-heading text-base font-bold text-[#0F1B33]">{inv[2]}</p>
+              <p className="text-xs text-slate-500">{inv[1]}</p>
+            </div>
+            <div className="grid gap-1 text-xs sm:text-sm">
+              {field("Tanggal", tgl(inv[6]))}
+              {field("Tgl kirim", tgl(inv[8]))}
+              {field("Via", inv[9])}
+              {field("Salesman", inv[3])}
+            </div>
+          </div>
+          <table className="mt-5 w-full border-collapse text-left">
+            <thead>
+              <tr className="bg-[#F4F6FA] text-[11px] uppercase tracking-wide text-slate-500">
+                <th className="border border-slate-200 p-2">Kode</th>
+                <th className="border border-slate-200 p-2">Nama</th>
+                <th className="border border-slate-200 p-2 text-right">Qty</th>
+                <th className="border border-slate-200 p-2 text-right">Harga</th>
+                <th className="border border-slate-200 p-2 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {inv[16].map((l, i) => (
+                <tr key={`${l[0]}-${i}`}>
+                  <td className="border border-slate-200 p-2 font-semibold text-[#12285C]">
+                    {l[0]}
+                  </td>
+                  <td className="border border-slate-200 p-2">{l[1]}</td>
+                  <td className="border border-slate-200 p-2 text-right">{l[2]}</td>
+                  <td className="border border-slate-200 p-2 text-right">{formatPrice(l[3])}</td>
+                  <td className="border border-slate-200 p-2 text-right font-semibold">
+                    {formatPrice(l[4])}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-4 flex flex-wrap justify-end gap-6">
+            <div className="min-w-[220px] space-y-1 text-sm tabular-nums">
+              <div className="flex justify-between gap-6 text-slate-600">
+                <span>DPP</span>
+                <span>{formatPrice(inv[14])}</span>
+              </div>
+              <div className="flex justify-between gap-6 text-slate-600">
+                <span>PPN {Math.round(params.ppn * 100)}%</span>
+                <span>{formatPrice(inv[15])}</span>
+              </div>
+              <div className="flex justify-between gap-6 border-t border-slate-200 pt-1 font-heading text-base font-extrabold text-[#12285C]">
+                <span>Total</span>
+                <span>{formatPrice(inv[13])}</span>
+              </div>
+            </div>
+          </div>
+          <div className="mt-6 flex flex-wrap items-end justify-between gap-6 border-t border-slate-100 pt-4 text-xs text-slate-500">
+            <div className="space-y-0.5">
+              <p>
+                {inv[5] === "Layanan" ? "Sumber order" : "Pembayaran"}:{" "}
+                <b className="text-slate-700">{inv[11]}</b> · Status:{" "}
+                <b className="text-slate-700">{inv[10]}</b>
+              </p>
+              <p>Jatuh tempo: {tgl(inv[7])}</p>
+              <p>No. Faktur Pajak: {inv[12] || "-"}</p>
+            </div>
+            <div className="text-center">
+              <p>Hormat kami,</p>
+              <p className="mt-10 border-t border-slate-300 px-6 pt-1 font-semibold text-slate-700">
+                {inv[3]}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function AdminInvoices({ branch }: { branch?: string }) {
   const [all, setAll] = useState<InvoiceRow[] | null>(null);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
+  const [open, setOpen] = useState<InvoiceRow | null>(null);
   useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}data/invoices-2027.json`)
       .then((r) => r.json() as Promise<InvoiceRow[]>)
@@ -645,12 +858,12 @@ export function AdminInvoices({ branch }: { branch?: string }) {
   }, []);
   useEffect(() => setPage(0), [q]);
   const scoped = useMemo(
-    () => (all ?? []).filter((r) => !branch || r[3] === branch),
+    () => (all ?? []).filter((r) => !branch || r[4] === branch),
     [all, branch],
   );
   const needle = q.trim().toLowerCase();
   const list = needle
-    ? scoped.filter((r) => `${r[0]} ${r[1]} ${r[2]}`.toLowerCase().includes(needle))
+    ? scoped.filter((r) => `${r[0]} ${r[1]} ${r[2]} ${r[3]}`.toLowerCase().includes(needle))
     : scoped;
   const PAGE = 25;
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
@@ -659,10 +872,11 @@ export function AdminInvoices({ branch }: { branch?: string }) {
     <div className="space-y-5">
       <p className="text-xs leading-5 text-slate-500">
         Sumber: sheet “Invoice” (14.775 faktur penjualan, cicilan, dan layanan). Nomor invoice
-        adalah kunci utama, tidak ada yang kembar. Nama sales tidak ada di sheet Invoice, jadi
-        diambil dari sheet “Data Penjualan 2027” lewat kolom No Referensi.
+        adalah kunci utama. Nama pelanggan, nama sales, dan baris barang tidak ada di sheet Invoice,
+        jadi diambil lewat kolom No Referensi ke sheet Pelanggan, Data Penjualan 2027, dan Detail
+        Transaksi Layanan. Klik satu baris untuk membuka faktur lengkap dan mengekspornya.
       </p>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           label="Jumlah faktur"
           value={scoped.length.toLocaleString("id-ID")}
@@ -674,32 +888,49 @@ export function AdminInvoices({ branch }: { branch?: string }) {
         />
         <Stat
           label="Sales terlibat"
-          value={new Set(scoped.map((r) => r[2])).size.toLocaleString("id-ID")}
+          value={new Set(scoped.map((r) => r[3])).size.toLocaleString("id-ID")}
         />
+        <Stat label="Nilai tagihan" value={formatPrice(scoped.reduce((t, r) => t + r[13], 0))} />
       </div>
       <input
         id="inv-q"
         value={q}
         onChange={(e) => setQ(e.target.value)}
         className="field"
-        placeholder="Cari nomor invoice, ID pelanggan, atau nama sales"
+        placeholder="Cari nomor invoice, ID pelanggan, nama pelanggan, atau nama sales"
         aria-label="Cari faktur"
       />
       <div className={`${card} overflow-x-auto`}>
-        <table className="w-full min-w-[520px] text-left text-sm">
+        <table className="w-full min-w-[820px] text-left text-sm">
           <thead className="bg-[#F4F6FA] text-xs text-slate-500">
             <tr>
               <th className="p-3">Nomor Invoice</th>
+              <th className="p-3">Tanggal</th>
               <th className="p-3">ID Pelanggan</th>
+              <th className="p-3">Nama Pelanggan</th>
               <th className="p-3">Nama Sales</th>
+              <th className="p-3 text-right">Total</th>
+              <th className="p-3 text-right">Faktur</th>
             </tr>
           </thead>
           <tbody>
             {list.slice(page * PAGE, page * PAGE + PAGE).map((r) => (
-              <tr key={r[0]} className="border-t border-slate-100 tabular-nums">
+              <tr
+                key={r[0]}
+                onClick={() => setOpen(r)}
+                className="cursor-pointer border-t border-slate-100 tabular-nums hover:bg-slate-50"
+              >
                 <td className="p-3 font-bold text-[#12285C]">{r[0]}</td>
+                <td className="whitespace-nowrap p-3 text-xs text-slate-500">{tgl(r[6])}</td>
                 <td className="p-3 text-slate-600">{r[1]}</td>
-                <td className="p-3 text-slate-600">{r[2]}</td>
+                <td className="max-w-[200px] truncate p-3 text-slate-600">{r[2]}</td>
+                <td className="p-3 text-slate-600">{r[3]}</td>
+                <td className="whitespace-nowrap p-3 text-right font-semibold">
+                  {formatPrice(r[13])}
+                </td>
+                <td className="p-3 text-right">
+                  <span className="text-xs font-bold text-[#FF7A1A]">Lihat / Export</span>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -712,6 +943,7 @@ export function AdminInvoices({ branch }: { branch?: string }) {
         setPage={setPage}
         total={`${list.length.toLocaleString("id-ID")} faktur`}
       />
+      {open && <FakturView inv={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

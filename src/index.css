@@ -373,3 +373,38 @@
 .dark .keep-white {
   background-color: #fff;
 }
+
+/* =====================================================================
+   CETAK FAKTUR
+   Saat tombol "Cetak / Simpan PDF" ditekan, hanya lembar faktur yang ikut
+   tercetak; sisa halaman (header, tabel admin, tombol) disembunyikan.
+   ===================================================================== */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .faktur-print,
+  .faktur-print * {
+    visibility: visible;
+  }
+
+  .faktur-print {
+    position: absolute;
+    inset: 0;
+    max-height: none;
+    width: 100%;
+    max-width: none;
+    overflow: visible;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  @page {
+    margin: 14mm;
+  }
+}
