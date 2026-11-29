@@ -9,6 +9,7 @@ Menghasilkan:
     public/data/customers-2027.json pelanggan (sheet Pelanggan)
     public/data/reviews-2027.json  ulasan (dibentuk dari pengiriman selesai & retur)
     public/data/recon-2027.json    angka rekonsiliasi Excel vs web
+    public/data/invoices-2027.json faktur: no invoice (PK), id pelanggan, nama sales, cabang
 
 Ulasan TIDAK ada di Excel. Script membuatnya secara deterministik:
   - transaksi yang pengirimannya Selesai  -> bintang 3-5
@@ -292,6 +293,42 @@ def main(xlsx):
         "oldestBranch": {"name": oldest["branch"], "opened": oldest["opened"]},
     }
 
+    # ---------- faktur ----------
+    # Sheet Invoice tidak memuat nama sales; nama diambil dari sheet Data Penjualan
+    # lewat No Referensi: Penjualan -> nomor transaksi, Cicilan -> No Kontrak,
+    # Layanan -> No Order Layanan, keduanya menunjuk balik ke nomor transaksi.
+    sales_of = dict(zip(S["Nomor Transaksi"], S["Sales"]))
+    kontrak_trx = dict(zip(KC["No Kontrak"], KC["Nomor Transaksi"]))
+    layanan_trx = dict(
+        zip(
+            x["Transaksi Layanan"]["No Order Layanan"],
+            x["Transaksi Layanan"]["Nomor Transaksi Terkait"],
+        )
+    )
+
+    def invoice_sales(jenis, ref):
+        trx_no = (
+            ref
+            if jenis == "Penjualan"
+            else kontrak_trx.get(ref) if jenis == "Cicilan" else layanan_trx.get(ref)
+        )
+        if trx_no is None or pd.isna(trx_no):
+            return ""
+        return sales_of.get(trx_no, "")
+
+    # [no invoice (PK), id pelanggan, nama sales, cabang]; cabang hanya dipakai untuk
+    # membatasi tampilan kepala cabang, bukan kolom yang ditampilkan.
+    invoices = [
+        [
+            r["No Invoice / Faktur"],
+            r["ID Pelanggan"],
+            invoice_sales(r["Jenis Invoice"], r["No Referensi"]),
+            r["Cabang"],
+        ]
+        for _, r in I.iterrows()
+    ]
+    no_sales = sum(1 for v in invoices if not v[2])
+
     # ---------- tulis ----------
     gen = ROOT / "src" / "generated"
     gen.mkdir(parents=True, exist_ok=True)
@@ -303,8 +340,10 @@ def main(xlsx):
     dump(pub / "customers-2027.json", customers)
     dump(pub / "reviews-2027.json", reviews)
     dump(pub / "recon-2027.json", recon)
+    dump(pub / "invoices-2027.json", invoices)
     print(f"produk {len(products)}, cabang {len(branches)}, transaksi {len(rows)}, pelanggan {len(customers)}, "
-          f"retur {len(returns)}, pengiriman {len(ship)}, ulasan {len(reviews)}")
+          f"retur {len(returns)}, pengiriman {len(ship)}, ulasan {len(reviews)}, "
+          f"faktur {len(invoices)} (tanpa nama sales: {no_sales})")
     print(json.dumps(recon, indent=1))
 
 

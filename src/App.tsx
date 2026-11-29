@@ -66,7 +66,7 @@ import {
   type Product,
 } from "./data";
 import AdminExecutive from "./AdminExecutive";
-import { AdminCustomers, AdminRecon, AdminStock } from "./AdminExtra";
+import { AdminCustomers, AdminInvoices, AdminRecon, AdminStock } from "./AdminExtra";
 import { RESALEABLE_REASONS, StockContext, useLiveStock, useStockMap } from "./stock";
 import { setDark, useDark } from "./theme";
 import {
@@ -5286,6 +5286,7 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Retur",
     "Stok",
     "Pelanggan",
+    "Faktur",
     "Laporan Keuangan",
     "Rekonsiliasi",
   ],
@@ -5297,6 +5298,7 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Retur",
     "Stok",
     "Pelanggan",
+    "Faktur",
     "Laporan Keuangan",
   ],
   staff: ["Data Penjualan", "Retur", "Review Barang", "Stok"],
@@ -5521,6 +5523,7 @@ function AdminPage({
           {active === "Retur" && <AdminReturns ledger={ledger} branch={branch} />}
           {active === "Stok" && <AdminStock branch={branch} role={session.role} />}
           {active === "Pelanggan" && <AdminCustomers branch={branch} />}
+          {active === "Faktur" && <AdminInvoices branch={branch} />}
           {active === "Laporan Keuangan" && (report ? <AdminFinance report={report} /> : loading)}
           {active === "Rekonsiliasi" && <AdminRecon />}
         </div>

@@ -1,4 +1,4 @@
-// Tab admin tambahan: Stok, Pelanggan, Rekonsiliasi (database Excel vs web).
+// Tab admin tambahan: Stok, Pelanggan, Faktur, Rekonsiliasi (database Excel vs web).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { loadExcelCustomers, type Customer } from "./auth";
 import {
@@ -624,6 +624,93 @@ export function AdminCustomers({ branch }: { branch?: string }) {
         pages={pages}
         setPage={setPage}
         total={`${list.length.toLocaleString("id-ID")} pelanggan`}
+      />
+    </div>
+  );
+}
+
+// ---------- FAKTUR ----------
+/** Satu baris sheet Invoice: [no invoice (PK), id pelanggan, nama sales, cabang]. */
+type InvoiceRow = [string, string, string, string];
+
+export function AdminInvoices({ branch }: { branch?: string }) {
+  const [all, setAll] = useState<InvoiceRow[] | null>(null);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/invoices-2027.json`)
+      .then((r) => r.json() as Promise<InvoiceRow[]>)
+      .then(setAll)
+      .catch(() => setAll([]));
+  }, []);
+  useEffect(() => setPage(0), [q]);
+  const scoped = useMemo(
+    () => (all ?? []).filter((r) => !branch || r[3] === branch),
+    [all, branch],
+  );
+  const needle = q.trim().toLowerCase();
+  const list = needle
+    ? scoped.filter((r) => `${r[0]} ${r[1]} ${r[2]}`.toLowerCase().includes(needle))
+    : scoped;
+  const PAGE = 25;
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  if (!all) return <div className="skeleton h-64 rounded-2xl" />;
+  return (
+    <div className="space-y-5">
+      <p className="text-xs leading-5 text-slate-500">
+        Sumber: sheet “Invoice” (14.775 faktur penjualan, cicilan, dan layanan). Nomor invoice
+        adalah kunci utama, tidak ada yang kembar. Nama sales tidak ada di sheet Invoice, jadi
+        diambil dari sheet “Data Penjualan 2027” lewat kolom No Referensi.
+      </p>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <Stat
+          label="Jumlah faktur"
+          value={scoped.length.toLocaleString("id-ID")}
+          hint={branch ? `cabang ${branch}` : "seluruh cabang"}
+        />
+        <Stat
+          label="Pelanggan tertagih"
+          value={new Set(scoped.map((r) => r[1])).size.toLocaleString("id-ID")}
+        />
+        <Stat
+          label="Sales terlibat"
+          value={new Set(scoped.map((r) => r[2])).size.toLocaleString("id-ID")}
+        />
+      </div>
+      <input
+        id="inv-q"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        className="field"
+        placeholder="Cari nomor invoice, ID pelanggan, atau nama sales"
+        aria-label="Cari faktur"
+      />
+      <div className={`${card} overflow-x-auto`}>
+        <table className="w-full min-w-[520px] text-left text-sm">
+          <thead className="bg-[#F4F6FA] text-xs text-slate-500">
+            <tr>
+              <th className="p-3">Nomor Invoice</th>
+              <th className="p-3">ID Pelanggan</th>
+              <th className="p-3">Nama Sales</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.slice(page * PAGE, page * PAGE + PAGE).map((r) => (
+              <tr key={r[0]} className="border-t border-slate-100 tabular-nums">
+                <td className="p-3 font-bold text-[#12285C]">{r[0]}</td>
+                <td className="p-3 text-slate-600">{r[1]}</td>
+                <td className="p-3 text-slate-600">{r[2]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {list.length === 0 && <p className="p-6 text-sm text-slate-500">Faktur tidak ditemukan.</p>}
+      </div>
+      <Pager
+        page={page}
+        pages={pages}
+        setPage={setPage}
+        total={`${list.length.toLocaleString("id-ID")} faktur`}
       />
     </div>
   );
