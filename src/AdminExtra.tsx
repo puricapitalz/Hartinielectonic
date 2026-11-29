@@ -1,6 +1,7 @@
 // Tab admin tambahan: Stok, Pelanggan, Faktur, Rekonsiliasi (database Excel vs web).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { loadExcelCustomers, type Customer } from "./auth";
+import { isActive, setProductActive, useProductStatus } from "./products";
 import {
   RESALEABLE_REASONS,
   addReceipt,
@@ -9,7 +10,16 @@ import {
   voidReceipt,
   type StockReceipt,
 } from "./stock";
-import { branches, categories, formatPrice, params, pointsFor, products, tierFor } from "./data";
+import {
+  branches,
+  categories,
+  customerLabel,
+  formatPrice,
+  params,
+  pointsFor,
+  products,
+  tierFor,
+} from "./data";
 import { downloadCsv, serialToDate } from "./finance";
 import { X } from "lucide-react";
 
@@ -601,7 +611,7 @@ export function AdminCustomers({ branch }: { branch?: string }) {
             {list.slice(page * PAGE, page * PAGE + PAGE).map((c) => (
               <tr key={c.id} className="border-t border-slate-100 tabular-nums">
                 <td className="p-3">
-                  <strong className="block text-[#12285C]">{c.name}</strong>
+                  <strong className="block text-[#12285C]">{customerLabel(c.name, c.type)}</strong>
                   <span className="text-xs text-slate-400">
                     {c.id} • {c.city}
                     {c.source === "google" && " • akun baru via Google"}
@@ -626,6 +636,171 @@ export function AdminCustomers({ branch }: { branch?: string }) {
         pages={pages}
         setPage={setPage}
         total={`${list.length.toLocaleString("id-ID")} pelanggan`}
+      />
+    </div>
+  );
+}
+
+// ---------- PRODUK (SUB-KATEGORI & ATRIBUT) ----------
+export function AdminProducts({ canEdit }: { canEdit: boolean }) {
+  const status = useProductStatus();
+  const live = useLiveStock();
+  const [cat, setCat] = useState("Semua");
+  const [sub, setSub] = useState("Semua");
+  const [aktif, setAktif] = useState("Semua");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(0);
+  useEffect(() => setPage(0), [cat, sub, aktif, q]);
+  useEffect(() => setSub("Semua"), [cat]);
+  const subs = useMemo(
+    () =>
+      [
+        ...new Set(
+          products.filter((p) => cat === "Semua" || p.category === cat).map((p) => p.subcategory),
+        ),
+      ].sort(),
+    [cat],
+  );
+  const needle = q.trim().toLowerCase();
+  const list = products.filter(
+    (p) =>
+      (cat === "Semua" || p.category === cat) &&
+      (sub === "Semua" || p.subcategory === sub) &&
+      (aktif === "Semua" || (aktif === "Aktif") === isActive(p, status)) &&
+      (!needle ||
+        `${p.id} ${p.name} ${p.brand} ${p.color} ${p.subcategory}`.toLowerCase().includes(needle)),
+  );
+  const PAGE = 25;
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  const nonaktif = products.filter((p) => !isActive(p, status)).length;
+  return (
+    <div className="space-y-5">
+      <p className="text-xs leading-5 text-slate-500">
+        Sub-kategori dan atribut dibentuk dari sheet Master Produk: kolom Sub-Kategori dipakai bila
+        terisi (hanya 13 SKU energi), selebihnya diturunkan dari nama produk. Atribut seperti RAM,
+        jumlah pintu kulkas, kapasitas, ukuran layar, dan daya diurai dari nama dan kolom
+        Spesifikasi. <b>Warna adalah data contoh</b> karena database Excel tidak punya kolom warna.
+        Barang nonaktif tidak muncul di katalog toko dan tidak bisa dibeli.
+      </p>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Jumlah SKU" value={products.length.toLocaleString("id-ID")} />
+        <Stat
+          label="Sub-kategori"
+          value={String(new Set(products.map((p) => p.subcategory)).size)}
+        />
+        <Stat label="Aktif dijual" value={(products.length - nonaktif).toLocaleString("id-ID")} />
+        <Stat
+          label="Nonaktif"
+          value={nonaktif.toLocaleString("id-ID")}
+          hint={canEdit ? "bisa diubah di tabel" : "diatur direktur"}
+        />
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <input
+          id="prod-q"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          className="field"
+          placeholder="Cari SKU, nama, merek, warna"
+          aria-label="Cari produk"
+        />
+        <select
+          id="prod-cat"
+          value={cat}
+          onChange={(e) => setCat(e.target.value)}
+          className="field"
+          aria-label="Kategori"
+        >
+          <option>Semua</option>
+          {categories.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+        <select
+          id="prod-sub"
+          value={sub}
+          onChange={(e) => setSub(e.target.value)}
+          className="field"
+          aria-label="Sub-kategori"
+        >
+          <option>Semua</option>
+          {subs.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+        <select
+          id="prod-active"
+          value={aktif}
+          onChange={(e) => setAktif(e.target.value)}
+          className="field"
+          aria-label="Status jual"
+        >
+          {["Semua", "Aktif", "Nonaktif"].map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </div>
+      <div className={`${card} overflow-x-auto`}>
+        <table className="w-full min-w-[960px] text-left text-sm">
+          <thead className="bg-[#F4F6FA] text-xs text-slate-500">
+            <tr>
+              <th className="p-3">Produk</th>
+              <th className="p-3">Kategori</th>
+              <th className="p-3">Sub-kategori</th>
+              <th className="p-3">Warna</th>
+              <th className="p-3">Atribut</th>
+              <th className="p-3 text-right">Stok</th>
+              <th className="p-3">Status jual</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.slice(page * PAGE, page * PAGE + PAGE).map((p) => {
+              const on = isActive(p, status);
+              return (
+                <tr key={p.id} className={`border-t border-slate-100 ${on ? "" : "opacity-60"}`}>
+                  <td className="max-w-[260px] p-3">
+                    <strong className="block truncate text-[#12285C]">{p.name}</strong>
+                    <span className="text-xs text-slate-400">
+                      {p.id} · {p.brand}
+                    </span>
+                  </td>
+                  <td className="p-3 text-slate-500">{p.category}</td>
+                  <td className="p-3 font-semibold text-slate-700">{p.subcategory}</td>
+                  <td className="p-3 text-slate-500">{p.color}</td>
+                  <td className="max-w-[260px] p-3 text-xs text-slate-500">
+                    {p.attrs.length ? p.attrs.map(([l, v]) => `${l}: ${v}`).join(" · ") : "-"}
+                  </td>
+                  <td className="p-3 text-right tabular-nums">
+                    {(live[p.id]?.stock ?? p.stock).toLocaleString("id-ID")}
+                  </td>
+                  <td className="p-3">
+                    {canEdit ? (
+                      <button
+                        onClick={() => setProductActive(p.id, !on)}
+                        className={`rounded-full px-3 py-1 text-[11px] font-bold ${on ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+                      >
+                        {on ? "Aktif" : "Nonaktif"}
+                      </button>
+                    ) : (
+                      <span
+                        className={`rounded-full px-3 py-1 text-[11px] font-bold ${on ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+                      >
+                        {on ? "Aktif" : "Nonaktif"}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {list.length === 0 && <p className="p-6 text-sm text-slate-500">Produk tidak ditemukan.</p>}
+      </div>
+      <Pager
+        page={page}
+        pages={pages}
+        setPage={setPage}
+        total={`${list.length.toLocaleString("id-ID")} produk`}
       />
     </div>
   );
@@ -658,6 +833,7 @@ type InvoiceRow = [
   number,
   number,
   InvoiceLine[],
+  string,
 ];
 
 const tgl = (serial: number | null) =>
@@ -684,7 +860,7 @@ function FakturView({ inv, onClose }: { inv: InvoiceRow; onClose: () => void }) 
       ["FAKTUR HARTINI ELECTRONIC"],
       ["Nomor Invoice", inv[0]],
       ["Tanggal", tgl(inv[6])],
-      ["Nama Pelanggan", inv[2]],
+      ["Nama Pelanggan", customerLabel(inv[2], inv[17])],
       ["ID Pelanggan", inv[1]],
       ["Tanggal Kirim", tgl(inv[8])],
       ["Via", inv[9]],
@@ -770,7 +946,9 @@ function FakturView({ inv, onClose }: { inv: InvoiceRow; onClose: () => void }) 
               <p className="text-[11px] font-bold uppercase tracking-[.1em] text-slate-500">
                 Kepada
               </p>
-              <p className="mt-1 font-heading text-base font-bold text-[#0F1B33]">{inv[2]}</p>
+              <p className="mt-1 font-heading text-base font-bold text-[#0F1B33]">
+                {customerLabel(inv[2], inv[17])}
+              </p>
               <p className="text-xs text-slate-500">{inv[1]}</p>
             </div>
             <div className="grid gap-1 text-xs sm:text-sm">
@@ -923,7 +1101,9 @@ export function AdminInvoices({ branch }: { branch?: string }) {
                 <td className="p-3 font-bold text-[#12285C]">{r[0]}</td>
                 <td className="whitespace-nowrap p-3 text-xs text-slate-500">{tgl(r[6])}</td>
                 <td className="p-3 text-slate-600">{r[1]}</td>
-                <td className="max-w-[200px] truncate p-3 text-slate-600">{r[2]}</td>
+                <td className="max-w-[230px] truncate p-3 text-slate-600">
+                  {customerLabel(r[2], r[17])}
+                </td>
                 <td className="p-3 text-slate-600">{r[3]}</td>
                 <td className="whitespace-nowrap p-3 text-right font-semibold">
                   {formatPrice(r[13])}

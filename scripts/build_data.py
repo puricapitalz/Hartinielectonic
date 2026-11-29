@@ -19,6 +19,7 @@ Ulasan TIDAK ada di Excel. Script membuatnya secara deterministik:
 
 import hashlib
 import json
+import re
 import math
 import sys
 from datetime import datetime, timedelta
@@ -53,6 +54,156 @@ def h(text):
 
 def pick(options, key):
     return options[int(h(key) * len(options)) % len(options)]
+
+
+
+# ---------- sub-kategori & atribut produk ----------
+# Sheet Master Produk hanya mengisi kolom Sub-Kategori untuk 13 SKU energi, dan tidak
+# punya kolom warna. Sub-kategori lain diturunkan dari nama produk, atribut (RAM,
+# jumlah pintu, kapasitas, ukuran layar, daya, PK) diurai dari nama + spesifikasi.
+# Warna TIDAK ada di database; nilainya contoh, dipilih tetap per SKU dari palet
+# yang wajar untuk tiap kategori.
+SUBCATEGORY_RULES = {
+    "Refrigerator & Freezer": [
+        ("Side by Side", "Kulkas Side by Side"), ("Multi Door", "Kulkas Multi Door"),
+        ("French", "Kulkas French Door"), ("2 Pintu", "Kulkas 2 Pintu"),
+        ("1 Pintu", "Kulkas 1 Pintu"), ("Chest", "Chest Freezer"),
+        ("Showcase", "Showcase Cooler"), ("Freezer", "Freezer"),
+    ],
+    "Washer & Dryers": [
+        ("Front Load", "Mesin Cuci Front Load"), ("Top Load", "Mesin Cuci Top Load"),
+        ("2 Tabung", "Mesin Cuci 2 Tabung"), ("WashTower", "Mesin Cuci WashTower"),
+        ("Dryer", "Pengering Pakaian"), ("Pengering", "Pengering Pakaian"),
+    ],
+    "Display Panel": [
+        ("OLED", "Smart TV OLED"), ("QLED", "Smart TV QLED"), ("Mini LED", "Smart TV Mini LED"),
+        ("Monitor", "Monitor"), ("UltraGear", "Monitor"), ("Odyssey", "Monitor"),
+        ("Smart TV", "Smart TV LED"), ("TV", "Smart TV LED"),
+    ],
+    "Computer": [
+        ("ROG", "Laptop Gaming"), ("TUF", "Laptop Gaming"), ("LOQ", "Laptop Gaming"),
+        ("Gaming", "Laptop Gaming"), ("RTX", "Laptop Gaming"), ("Monitor", "Monitor"),
+        ("All-in-One", "PC All-in-One"), ("Desktop", "PC Desktop"), ("PC", "PC Desktop"),
+        ("iPad", "Tablet"), ("Tab", "Tablet"), ("MacBook", "Laptop"),
+        ("Vivobook", "Laptop"), ("IdeaPad", "Laptop"), ("ThinkPad", "Laptop"),
+        ("Pavilion", "Laptop"), ("Aspire", "Laptop"), ("Swift", "Laptop"),
+        ("Inspiron", "Laptop"), ("Laptop", "Laptop"),
+    ],
+    "Kitchen Appliances": [
+        ("Air Fryer", "Air Fryer"), ("Magic Com", "Rice Cooker"), ("Rice Cooker", "Rice Cooker"),
+        ("Microwave", "Microwave"), ("Oven", "Oven"), ("Blender", "Blender"),
+        ("Kompor", "Kompor"), ("Dispenser", "Dispenser"), ("Kettle", "Kettle Listrik"),
+        ("Mixer", "Mixer"),
+    ],
+    "Home Appliances": [
+        ("Air Purifier", "Air Purifier"), ("Robot Vacuum", "Robot Vacuum"),
+        ("Vacuum", "Vacuum Cleaner"), ("Setrika", "Setrika"), ("Kipas", "Kipas Angin"),
+        ("Water Heater", "Water Heater"), ("Humidifier", "Humidifier"),
+    ],
+    "Personal Care": [
+        ("Hair Dryer", "Hair Dryer"), ("OneBlade", "Alat Cukur"), ("Shaver", "Alat Cukur"),
+        ("Sikat Gigi", "Sikat Gigi Elektrik"), ("Sonicare", "Sikat Gigi Elektrik"),
+        ("Trimmer", "Trimmer"), ("Catok", "Catokan Rambut"), ("Styler", "Hair Styler"),
+        ("Tensimeter", "Alat Kesehatan"), ("Scale", "Timbangan Badan"),
+        ("Alat Cukur", "Alat Cukur"),
+    ],
+    "Home Audio": [
+        ("Soundbar", "Soundbar"), ("Headphone", "Headphone"), ("AirPods", "TWS Earbuds"),
+        ("Earbuds", "TWS Earbuds"), ("Buds", "TWS Earbuds"),
+        ("Receiver", "AV Receiver"), ("SoundLink", "Speaker Portable"),
+        ("Speaker", "Speaker Portable"), ("Home Theater", "Home Theater"),
+    ],
+    "Digital Imaging": [
+        ("Instax", "Kamera Instan"), ("Mirrorless", "Kamera Mirrorless"),
+        ("GoPro", "Action Camera"), ("Osmo", "Action Camera"), ("Action", "Action Camera"),
+        ("CCTV", "CCTV"), ("Mini 4K", "Drone"), ("Drone", "Drone"), ("Lensa", "Lensa"),
+        ("Kit", "Kamera Mirrorless"),
+        ("Body", "Kamera Mirrorless"), ("Camera", "Kamera"),
+    ],
+    "Office Equipment": [
+        ("Laser", "Printer Laser"), ("EcoTank", "Printer Inkjet"), ("Printer", "Printer Inkjet"),
+        ("Mouse", "Mouse"), ("Keyboard", "Keyboard"), ("Scanner", "Scanner"),
+        ("UPS", "UPS"), ("Proyektor", "Proyektor"),
+        ("Mesin Hitung", "Mesin Hitung Uang"), ("Fingerprint", "Mesin Absensi"),
+    ],
+    "Hardware And Tools": [
+        ("Bor", "Mesin Bor"), ("Gerinda", "Gerinda"), ("Gergaji", "Gergaji Mesin"),
+        ("Tool Kit", "Tool Kit"), ("Tool Set", "Tool Kit"), ("Jigsaw", "Jigsaw"),
+        ("Pressure Washer", "Pressure Washer"), ("Las", "Mesin Las"),
+        ("Obeng", "Obeng"), ("Kompresor", "Kompresor"),
+        ("Impact Driver", "Mesin Bor"), ("Tough Box", "Tool Kit"), ("Box", "Tool Kit"),
+    ],
+    "Recording Media & Energy": [
+        ("Flashdisk", "Flashdisk"), ("MicroSD", "Kartu Memori"), ("SD Card", "Kartu Memori"),
+        ("SSD", "SSD Eksternal"), ("HDD", "HDD Eksternal"), ("Genset", "Genset"),
+        ("Panel Surya", "Panel Surya"), ("Power Station", "Power Station"),
+        ("UPS", "Backup Daya"), ("Baterai", "Baterai"), ("Charger", "Charger & Adaptor"),
+        ("Power Bank", "Power Bank"),
+    ],
+    "Air Conditioner": [("AC", "AC Split")],
+}
+COLORS = {
+    "Smartphone": ["Hitam", "Biru", "Silver", "Hijau", "Ungu"],
+    "Computer": ["Hitam", "Silver", "Abu-abu"],
+    "Display Panel": ["Hitam"],
+    "Refrigerator & Freezer": ["Silver", "Putih", "Hitam", "Abu-abu"],
+    "Washer & Dryers": ["Putih", "Silver", "Hitam"],
+    "Air Conditioner": ["Putih"],
+    "Kitchen Appliances": ["Hitam", "Putih", "Silver", "Merah"],
+    "Home Appliances": ["Putih", "Abu-abu", "Biru"],
+    "Personal Care": ["Putih", "Hitam", "Pink"],
+    "Home Audio": ["Hitam", "Putih", "Biru"],
+    "Digital Imaging": ["Hitam", "Silver"],
+    "Office Equipment": ["Hitam", "Putih"],
+    "Hardware And Tools": ["Biru", "Hijau", "Kuning", "Merah"],
+    "Recording Media & Energy": ["Hitam", "Silver", "Biru"],
+}
+
+
+def phone_class(price):
+    return "Flagship" if price >= 10_000_000 else "Mid-range" if price >= 3_000_000 else "Entry"
+
+
+def subcategory_of(name, category, excel_value, price=0):
+    """Sub-kategori: pakai kolom Excel bila terisi, selain itu dari kata kunci nama."""
+    if isinstance(excel_value, str) and excel_value.strip():
+        return excel_value.strip()
+    for key, label in SUBCATEGORY_RULES.get(category, []):
+        if key.lower() in name.lower():
+            return label
+    if category == "Smartphone":
+        return f"Smartphone {phone_class(price)}"
+    return category
+
+
+def attributes_of(name, spec, category, price, subcategory):
+    """Atribut teknis yang bisa diurai dari nama + spesifikasi."""
+    text = f"{name} {spec}"
+    out = []
+
+    def grab(pattern, label, suffix=""):
+        m = re.search(pattern, text, re.I)
+        if m:
+            out.append([label, m.group(1) + suffix])
+
+    grab(r"RAM\s*(\d+)\s*GB", "RAM", " GB")
+    grab(r"SSD\s*(\d+\s*(?:GB|TB))", "Penyimpanan")
+    if not any(a[0] == "Penyimpanan" for a in out):
+        grab(r"\b(\d+\s*(?:GB|TB))\b", "Penyimpanan")
+    grab(r"(\d+(?:\.\d+)?)\s*[\"”]", "Ukuran layar", '"')
+    grab(r"(\d+(?:\.\d+)?)\s*L\b", "Kapasitas", " liter")
+    grab(r"(\d+(?:\.\d+)?)\s*kg", "Kapasitas", " kg")
+    grab(r"(\d+(?:/\d+)?(?:\.\d+)?)\s*PK", "Kapasitas pendingin", " PK")
+    grab(r"(\d+)\s*W\b", "Daya", " watt")
+    grab(r"(\d+)\s*mAh", "Baterai", " mAh")
+    grab(r"(\d+)\s*MP", "Kamera", " MP")
+    if "pintu" in subcategory.lower() or "door" in subcategory.lower():
+        out.append(["Jumlah pintu", subcategory.replace("Kulkas ", "")])
+    if re.search(r"inverter", text, re.I):
+        out.append(["Teknologi", "Inverter"])
+    if category == "Smartphone":
+        out.append(["Kelas", phone_class(price)])
+    return out
 
 
 def main(xlsx):
@@ -169,6 +320,7 @@ def main(xlsx):
         for _, r in P.iterrows()
     ]
     cust_name = dict(zip(P["ID Pelanggan"], P["Nama"]))
+    cust_type = dict(zip(P["ID Pelanggan"], P["Tipe Pelanggan"]))
 
     # ---------- ulasan ----------
     praise = {
@@ -252,6 +404,9 @@ def main(xlsx):
     for sku, r in master.iterrows():
         st = stok.loc[sku]
         rs = rating_by.get(sku, [])
+        sub = subcategory_of(
+            r["Nama Produk"], r["Kategori"], r.get("Sub-Kategori"), num(r["Harga Jual (Rp)"])
+        )
         products.append({
             "id": sku, "name": r["Nama Produk"], "category": r["Kategori"], "brand": r["Merek"],
             "price": num(r["Harga Jual (Rp)"]), "cost": num(r["Harga Beli (Rp)"]),
@@ -261,6 +416,9 @@ def main(xlsx):
             "spec": r["Spesifikasi"], "warranty": num(r["Masa Garansi (bulan)"]), "supplier": r["Supplier"],
             "sold": num(ana.loc[sku, "Unit Terjual"]), "abc": ana.loc[sku, "Kelas ABC"],
             "rating": round(sum(rs) / len(rs), 1) if rs else 0, "reviewCount": len(rs),
+            "subcategory": sub, "color": pick(COLORS.get(r["Kategori"], ["Hitam"]), sku + "warna"),
+            "attrs": attributes_of(r["Nama Produk"], r["Spesifikasi"], r["Kategori"], num(r["Harga Jual (Rp)"]), sub),
+            "active": True,
         })
 
     # ---------- rekonsiliasi ----------
@@ -294,7 +452,7 @@ def main(xlsx):
     }
 
     # ---------- faktur ----------
-    # Faktur lengkap: kepala (no invoice sebagai kunci utama, pelanggan, tanggal,
+    # Faktur lengkap: kepala (no invoice sebagai kunci utama, pelanggan + tipe, tanggal,
     # tanggal kirim, via, salesman) + baris barang/jasa (kode, nama, qty, harga, total).
     # Sheet Invoice tidak memuat nama sales maupun baris barang, jadi keduanya diambil
     # lewat kolom No Referensi: Penjualan -> nomor transaksi di Data Penjualan 2027,
@@ -385,6 +543,7 @@ def main(xlsx):
                 num(r["DPP (Rp)"]),
                 num(r["PPN (Rp)"]),
                 lines,
+                cust_type.get(r["ID Pelanggan"], ""),
             ]
         )
     no_sales = sum(1 for v in invoices if not v[3])
@@ -402,6 +561,8 @@ def main(xlsx):
     dump(pub / "reviews-2027.json", reviews)
     dump(pub / "recon-2027.json", recon)
     dump(pub / "invoices-2027.json", invoices)
+    subs = sorted({p["subcategory"] for p in products})
+    print(f"sub-kategori {len(subs)}: {', '.join(subs[:8])} ...")
     print(f"produk {len(products)}, cabang {len(branches)}, transaksi {len(rows)}, pelanggan {len(customers)}, "
           f"retur {len(returns)}, pengiriman {len(ship)}, ulasan {len(reviews)}, "
           f"faktur {len(invoices)} (tanpa nama sales: {no_sales}, tanpa baris: {no_lines}, "

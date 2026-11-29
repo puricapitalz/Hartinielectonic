@@ -24,6 +24,14 @@ export type Product = {
   abc: string;
   rating: number;
   reviewCount: number;
+  /** sub-kategori: dari kolom Sub-Kategori Excel bila ada, selain itu dari nama produk */
+  subcategory: string;
+  /** warna contoh; database Excel tidak punya kolom warna */
+  color: string;
+  /** atribut teknis hasil urai nama + spesifikasi: [label, nilai] */
+  attrs: Array<[string, string]>;
+  /** status jual bawaan; admin dapat menonaktifkan lewat dasbor */
+  active: boolean;
 };
 
 export type Branch = {
@@ -88,6 +96,10 @@ export function tierFor(total: number): string {
   for (const x of params.tiers) if (total >= x.min) t = x.name;
   return t;
 }
+/** Sapaan untuk dokumen resmi: pelanggan perorangan disapa Bapak/Ibu. */
+export const customerLabel = (name: string, type?: string) =>
+  type === "Perorangan" ? `Bapak/Ibu ${name}` : name;
+
 export const pointsFor = (total: number) => Math.floor(total / params.rpPerPoint);
 
 export const formatPrice = (value: number) =>

@@ -66,8 +66,9 @@ import {
   type Product,
 } from "./data";
 import AdminExecutive from "./AdminExecutive";
-import { AdminCustomers, AdminInvoices, AdminRecon, AdminStock } from "./AdminExtra";
+import { AdminCustomers, AdminInvoices, AdminProducts, AdminRecon, AdminStock } from "./AdminExtra";
 import { RESALEABLE_REASONS, StockContext, useLiveStock, useStockMap } from "./stock";
+import { isActive, useActiveProducts, useProductStatus } from "./products";
 import { setDark, useDark } from "./theme";
 import {
   GOOGLE_CLIENT_ID,
@@ -380,12 +381,22 @@ function StockLabel({ product }: { product: Product }) {
   return <span className="font-semibold text-emerald-600">Stok tersedia</span>;
 }
 
-/** Urutan terlaris = unit terjual di sheet Analisis Produk. */
-const bestSellers = [...products].sort((a, b) => b.sold - a.sold);
-/** Kandidat promo = stok berlebih (status OVERSTOCK di sheet Stok Inventory). */
-const overstock = products
-  .filter((p) => p.stockStatus === "OVERSTOCK")
-  .sort((a, b) => b.cover - a.cover);
+/** Produk yang boleh tampil di toko: hanya yang berstatus aktif. */
+function useStorefront() {
+  const live = useActiveProducts();
+  return useMemo(
+    () => ({
+      all: live,
+      /** urutan terlaris = unit terjual di sheet Analisis Produk */
+      bestSellers: [...live].sort((a, b) => b.sold - a.sold),
+      /** kandidat promo = stok berlebih (status OVERSTOCK di sheet Stok Inventory) */
+      overstock: live
+        .filter((p) => p.stockStatus === "OVERSTOCK")
+        .sort((a, b) => b.cover - a.cover),
+    }),
+    [live],
+  );
+}
 
 function ProductCard({
   product,
@@ -416,7 +427,9 @@ function ProductCard({
       </div>
       <div className="flex flex-1 flex-col p-4">
         <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
-          <span className="font-bold uppercase tracking-wide text-slate-400">{product.brand}</span>
+          <span className="min-w-0 truncate font-bold uppercase tracking-wide text-slate-400">
+            {product.brand} · {product.subcategory}
+          </span>
           <StockLabel product={product} />
         </div>
         <button
@@ -619,6 +632,7 @@ function PromoBanner({ slide, setSlide }: { slide: number; setSlide: (n: number)
 }
 
 function HomePage({ addToCart }: { addToCart: (product: Product) => void }) {
+  const shop = useStorefront();
   const [slide, setSlide] = useState(0);
   const [search, setSearch] = useState("");
   useEffect(() => {
@@ -700,7 +714,7 @@ function HomePage({ addToCart }: { addToCart: (product: Product) => void }) {
             }
           />
           <div className="product-grid">
-            {bestSellers.slice(0, 8).map((product) => (
+            {shop.bestSellers.slice(0, 8).map((product) => (
               <ProductCard key={product.id} product={product} addToCart={addToCart} />
             ))}
           </div>
@@ -723,7 +737,7 @@ function HomePage({ addToCart }: { addToCart: (product: Product) => void }) {
             }
           />
           <div className="product-grid">
-            {overstock.slice(0, 4).map((product) => (
+            {shop.overstock.slice(0, 4).map((product) => (
               <ProductCard key={product.id} product={product} addToCart={addToCart} />
             ))}
           </div>
@@ -1059,6 +1073,13 @@ function CompareDialog({
               b={`${formatPrice(Math.ceil(b.price / 12))}/bulan`}
               better={pick(a.price, b.price, false)}
             />
+            <CompareRow label="Sub-kategori" a={a.subcategory} b={b.subcategory} />
+            <CompareRow label="Warna" a={a.color} b={b.color} />
+            {[...new Set([...a.attrs, ...b.attrs].map(([label]) => label))].map((label) => {
+              const va = a.attrs.find(([l]) => l === label)?.[1] ?? "-";
+              const vb = b.attrs.find(([l]) => l === label)?.[1] ?? "-";
+              return <CompareRow key={label} label={label} a={va} b={vb} />;
+            })}
             <CompareRow label="Spesifikasi" a={a.spec} b={b.spec} />
             <CompareRow label="Supplier" a={a.supplier} b={b.supplier} />
             <tr>
@@ -1183,10 +1204,11 @@ function CatalogPage({
       onToggle: () => toggleCompare(p),
     };
   };
-  const brands = [...new Set(products.map((p) => p.brand))].sort();
+  const shop = useStorefront();
+  const brands = [...new Set(shop.all.map((p) => p.brand))].sort();
   const live = useLiveStock();
   const filtered = useMemo(() => {
-    let result = products.filter(
+    let result = shop.all.filter(
       (p) =>
         (!query ||
           `${p.name} ${p.brand} ${p.category}`.toLowerCase().includes(query.toLowerCase())) &&
@@ -1201,7 +1223,7 @@ function CatalogPage({
       result = [...result].sort((a, b) => b.rating - a.rating || b.reviewCount - a.reviewCount);
     if (sort === "Terlaris") result = [...result].sort((a, b) => b.sold - a.sold);
     return result;
-  }, [query, category, brand, sort, discountOnly, inStock, live]);
+  }, [query, category, brand, sort, discountOnly, inStock, live, shop]);
   const filters = (
     <div className="space-y-6">
       <FilterBlock label="Kategori">
@@ -1383,11 +1405,16 @@ function ProductDetailPage({
   reviews: Review[];
 }) {
   const product = products.find((item) => item.id === id) || products[0];
+  const status = useProductStatus();
+  const aktif = isActive(product, status);
   const live = useLiveStock()[product.id];
   const [qty, setQty] = useState(1);
   const [activeTab, setActiveTab] = useState("Spesifikasi");
   const related = products
-    .filter((item) => item.category === product.category && item.id !== product.id)
+    .filter(
+      (item) =>
+        item.category === product.category && item.id !== product.id && isActive(item, status),
+    )
     .slice(0, 4);
   return (
     <main>
@@ -1417,6 +1444,14 @@ function ProductDetailPage({
             </div>
           </div>
           <div className="lg:pl-5">
+            {!aktif && (
+              <p
+                role="status"
+                className="mb-4 rounded-xl bg-amber-50 p-3 text-xs font-bold text-amber-800"
+              >
+                Produk ini sedang tidak dijual. Hubungi cabang terdekat untuk ketersediaannya.
+              </p>
+            )}
             <span className="text-xs font-extrabold uppercase tracking-[.15em] text-[#FF7A1A]">
               {product.brand}
             </span>
@@ -1497,10 +1532,11 @@ function ProductDetailPage({
                 onClick={() => {
                   addToCart(product, qty);
                 }}
-                disabled={live.stock <= 0}
+                disabled={live.stock <= 0 || !aktif}
                 className="flex-1"
               >
-                <ShoppingCart size={18} /> {live.stock <= 0 ? "Stok habis" : "Tambah ke Keranjang"}
+                <ShoppingCart size={18} />{" "}
+                {!aktif ? "Tidak dijual" : live.stock <= 0 ? "Stok habis" : "Tambah ke Keranjang"}
               </Button>
             </div>
             <a
@@ -1533,6 +1569,11 @@ function ProductDetailPage({
                 <Spec label="Spesifikasi utama" value={product.spec} />
                 <Spec label="Merek" value={product.brand} />
                 <Spec label="Kategori" value={product.category} />
+                <Spec label="Sub-kategori" value={product.subcategory} />
+                <Spec label="Warna" value={product.color} />
+                {product.attrs.map(([label, value]) => (
+                  <Spec key={label} label={label} value={value} />
+                ))}
                 <Spec label="Garansi" value={`${product.warranty} bulan`} />
                 <Spec label="Supplier" value={product.supplier} />
               </div>
@@ -1597,6 +1638,7 @@ function Spec({ label, value }: { label: string; value: string }) {
 }
 
 function InstallmentPage({ initialId }: { initialId: string }) {
+  const shop = useStorefront();
   const initialProduct = products.find((p) => p.id === initialId) || products[0];
   const [productId, setProductId] = useState(initialProduct.id);
   const [price, setPrice] = useState(initialProduct.price);
@@ -1628,7 +1670,7 @@ function InstallmentPage({ initialId }: { initialId: string }) {
                   onChange={(e) => selectProduct(e.target.value)}
                   className="field"
                 >
-                  {products.map((p) => (
+                  {shop.all.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
                     </option>
@@ -5285,6 +5327,7 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Pengiriman",
     "Retur",
     "Stok",
+    "Produk",
     "Pelanggan",
     "Faktur",
     "Laporan Keuangan",
@@ -5297,6 +5340,7 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Pengiriman",
     "Retur",
     "Stok",
+    "Produk",
     "Pelanggan",
     "Faktur",
     "Laporan Keuangan",
@@ -5522,6 +5566,7 @@ function AdminPage({
           )}
           {active === "Retur" && <AdminReturns ledger={ledger} branch={branch} />}
           {active === "Stok" && <AdminStock branch={branch} role={session.role} />}
+          {active === "Produk" && <AdminProducts canEdit={session.role === "direktur"} />}
           {active === "Pelanggan" && <AdminCustomers branch={branch} />}
           {active === "Faktur" && <AdminInvoices branch={branch} />}
           {active === "Laporan Keuangan" && (report ? <AdminFinance report={report} /> : loading)}
