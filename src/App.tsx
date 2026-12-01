@@ -65,6 +65,8 @@ import {
   type Product,
 } from "./data";
 import AdminExecutive from "./AdminExecutive";
+import AdminPlan from "./AdminPlan";
+import { usePlan } from "./plan";
 import { AdminCustomers, AdminInvoices, AdminProducts, AdminRecon, AdminStock } from "./AdminExtra";
 import { RESALEABLE_REASONS, StockContext, useLiveStock, useStockMap } from "./stock";
 import { isActive, useActiveProducts, useProductStatus } from "./products";
@@ -92,6 +94,7 @@ import {
   MONTHS,
   buildReport,
   downloadCsv,
+  dppOf,
   pnl,
   serialToDate,
   isCountedReturn,
@@ -3821,7 +3824,7 @@ function AdminSales({
       report
         ? report.branches
             .map((b) => ({ name: b, ...pnl(report, [b], allMonths) }))
-            .sort((x, y) => y.net - x.net)
+            .sort((x, y) => y.dpp - x.dpp)
         : [],
     [report],
   );
@@ -3857,9 +3860,9 @@ function AdminSales({
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
             <AdminStat
-              label="Omzet bersih"
-              value={rpShort(all.net)}
-              hint="Penjualan toko + online − retur"
+              label="Penjualan (tanpa PPN)"
+              value={rpShort(all.dpp)}
+              hint={`Termasuk PPN ${rpShort(all.net + all.svc)} − PPN ${rpShort(all.ppn)}`}
             />
             <AdminStat
               label="Penjualan online (+)"
@@ -3882,22 +3885,22 @@ function AdminSales({
         <>
           <div className="grid gap-6 lg:grid-cols-2">
             <section className="rounded-2xl border border-slate-200 p-5">
-              <h3 className="font-heading font-bold text-[#12285C]">Omzet bersih per bulan</h3>
+              <h3 className="font-heading font-bold text-[#12285C]">Penjualan per bulan</h3>
               <div
                 className="mt-5 flex h-48 items-end gap-1.5"
                 role="img"
-                aria-label="Grafik omzet bersih per bulan"
+                aria-label="Grafik penjualan per bulan tanpa PPN"
               >
                 {monthly.map((m, i) => (
                   <div
                     key={i}
                     className="group flex h-full flex-1 flex-col items-center justify-end gap-1"
-                    title={`${MONTHS[i]}: ${rpShort(m.net)}`}
+                    title={`${MONTHS[i]}: ${rpShort(m.dpp)}`}
                   >
                     <div
                       className="w-full rounded-t-md bg-[#12285C] transition group-hover:bg-[#FF7A1A]"
                       style={{
-                        height: `${Math.max(2, (m.net / Math.max(...monthly.map((x) => x.net), 1)) * 88)}%`,
+                        height: `${Math.max(2, (m.dpp / Math.max(...monthly.map((x) => x.dpp), 1)) * 88)}%`,
                       }}
                     />
                     <span className="text-[9px] font-bold text-slate-400">
@@ -3908,7 +3911,7 @@ function AdminSales({
               </div>
             </section>
             <section className="rounded-2xl border border-slate-200 p-5">
-              <h3 className="font-heading font-bold text-[#12285C]">Omzet bersih per kategori</h3>
+              <h3 className="font-heading font-bold text-[#12285C]">Penjualan per kategori</h3>
               <div className="mt-4 space-y-3">
                 {cats.map(([name, c]) => (
                   <BarRow
@@ -3916,7 +3919,7 @@ function AdminSales({
                     label={name}
                     value={c.omzet}
                     max={cats[0][1].omzet}
-                    text={rpShort(c.omzet)}
+                    text={rpShort(dppOf(c.omzet))}
                   />
                 ))}
               </div>
@@ -3925,7 +3928,7 @@ function AdminSales({
 
           <section className="overflow-hidden rounded-2xl border border-slate-200">
             <h3 className="p-5 font-heading font-bold text-[#12285C]">
-              Cabang dengan omzet bersih tertinggi
+              Cabang dengan penjualan tertinggi
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-left text-sm">
@@ -3934,7 +3937,7 @@ function AdminSales({
                     <th className="p-3">Cabang</th>
                     <th className="p-3 text-right">Transaksi</th>
                     <th className="p-3 text-right">Retur</th>
-                    <th className="p-3 text-right">Omzet bersih</th>
+                    <th className="p-3 text-right">Penjualan (DPP)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3943,7 +3946,7 @@ function AdminSales({
                       <td className="p-3 font-semibold">{b.name}</td>
                       <td className="p-3 text-right">{b.trx.toLocaleString("id-ID")}</td>
                       <td className="p-3 text-right text-slate-500">{rpShort(b.returns)}</td>
-                      <td className="p-3 text-right font-bold">{rpShort(b.net)}</td>
+                      <td className="p-3 text-right font-bold">{rpShort(b.dpp)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -4942,7 +4945,10 @@ function AdminFinance({ report }: { report: Report | null }) {
     ["Penjualan online", p.onlineGross],
     ["Total omzet kotor", p.gross, true],
     ["Retur penjualan", -p.returns],
-    ["Omzet bersih", p.net, true],
+    ["Omzet bersih (termasuk PPN)", p.net, true],
+    ["Pendapatan jasa purna jual", p.svc],
+    ["PPN keluaran (12% x DPP nilai lain)", -p.ppn],
+    ["Penjualan bersih tanpa PPN (DPP)", p.dpp, true],
     ["Harga pokok penjualan (HPP)", -p.hpp],
     ["Laba kotor", p.grossProfit, true],
     ["Gaji & tunjangan", -p.opex.gaji],
@@ -4959,7 +4965,7 @@ function AdminFinance({ report }: { report: Report | null }) {
     scope === "Semua"
       ? report.branches
           .map((b) => ({ b, ...pnl(report, [b], monthsSel) }))
-          .sort((x, y) => y.net - x.net)
+          .sort((x, y) => y.dpp - x.dpp)
       : [];
   const exportCsv = () =>
     downloadCsv(`laporan-keuangan-${scope === "Semua" ? "rekap" : scope}-${periodLabel}.csv`, [
@@ -4967,11 +4973,11 @@ function AdminFinance({ report }: { report: Report | null }) {
       ["Pos", "Nilai (Rp)"],
       ...statement.map(([l, v]) => [l, Math.round(v)]),
       [],
-      ["Bulan", "Omzet bersih", "HPP", "Laba kotor", "Biaya operasional", "Laba operasional"],
+      ["Bulan", "Penjualan (DPP)", "HPP", "Laba kotor", "Biaya operasional", "Laba operasional"],
       ...monthRows.map((r) =>
         [
           r.m,
-          r.net,
+          r.dpp,
           Math.round(r.hpp),
           Math.round(r.grossProfit),
           r.opex.total,
@@ -4983,7 +4989,7 @@ function AdminFinance({ report }: { report: Report | null }) {
             [],
             [
               "Cabang",
-              "Omzet bersih",
+              "Penjualan (DPP)",
               "Retur",
               "Laba kotor",
               "Biaya operasional",
@@ -4991,7 +4997,7 @@ function AdminFinance({ report }: { report: Report | null }) {
             ],
             ...branchRows.map((r) => [
               r.b,
-              r.net,
+              r.dpp,
               r.returns,
               Math.round(r.grossProfit),
               r.opex.total,
@@ -5045,8 +5051,8 @@ function AdminFinance({ report }: { report: Report | null }) {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <AdminStat
-          label="Omzet bersih"
-          value={rpShort(p.net)}
+          label="Penjualan (tanpa PPN)"
+          value={rpShort(p.dpp)}
           hint={`Retur ${rpShort(p.returns)}`}
         />
         <AdminStat
@@ -5088,7 +5094,7 @@ function AdminFinance({ report }: { report: Report | null }) {
             <thead className="bg-[#F4F6FA] text-xs text-slate-500">
               <tr>
                 <th className="p-3">Bulan</th>
-                <th className={th}>Omzet bersih</th>
+                <th className={th}>Penjualan (DPP)</th>
                 <th className={th}>HPP</th>
                 <th className={th}>Laba kotor</th>
                 <th className={th}>Biaya ops.</th>
@@ -5102,7 +5108,7 @@ function AdminFinance({ report }: { report: Report | null }) {
                   className={`border-t border-slate-100 ${period !== "Setahun" && MONTHS[Number(period)] !== r.m ? "opacity-40" : ""}`}
                 >
                   <td className="p-3 font-semibold">{r.m}</td>
-                  <td className="p-3 text-right tabular-nums">{formatPrice(r.net)}</td>
+                  <td className="p-3 text-right tabular-nums">{formatPrice(r.dpp)}</td>
                   <td className="p-3 text-right tabular-nums text-slate-500">
                     {formatPrice(Math.round(r.hpp))}
                   </td>
@@ -5119,7 +5125,7 @@ function AdminFinance({ report }: { report: Report | null }) {
               ))}
               <tr className="border-t-2 border-slate-200 bg-[#F4F6FA] font-bold">
                 <td className="p-3">Total {period === "Setahun" ? "tahun" : periodLabel}</td>
-                <td className="p-3 text-right tabular-nums">{formatPrice(p.net)}</td>
+                <td className="p-3 text-right tabular-nums">{formatPrice(p.dpp)}</td>
                 <td className="p-3 text-right tabular-nums">{formatPrice(Math.round(p.hpp))}</td>
                 <td className="p-3 text-right tabular-nums">
                   {formatPrice(Math.round(p.grossProfit))}
@@ -5147,7 +5153,7 @@ function AdminFinance({ report }: { report: Report | null }) {
               <thead className="bg-[#F4F6FA] text-xs text-slate-500">
                 <tr>
                   <th className="p-3">Cabang</th>
-                  <th className={th}>Omzet bersih</th>
+                  <th className={th}>Penjualan (DPP)</th>
                   <th className={th}>Retur</th>
                   <th className={th}>Laba kotor</th>
                   <th className={th}>Biaya ops.</th>
@@ -5166,7 +5172,7 @@ function AdminFinance({ report }: { report: Report | null }) {
                         {r.b}
                       </button>
                     </td>
-                    <td className="p-3 text-right tabular-nums">{formatPrice(r.net)}</td>
+                    <td className="p-3 text-right tabular-nums">{formatPrice(r.dpp)}</td>
                     <td className="p-3 text-right tabular-nums text-slate-500">
                       {formatPrice(r.returns)}
                     </td>
@@ -5188,7 +5194,7 @@ function AdminFinance({ report }: { report: Report | null }) {
                 ))}
                 <tr className="border-t-2 border-slate-200 bg-[#F4F6FA] font-bold">
                   <td className="p-3">Total seluruh cabang</td>
-                  <td className="p-3 text-right tabular-nums">{formatPrice(p.net)}</td>
+                  <td className="p-3 text-right tabular-nums">{formatPrice(p.dpp)}</td>
                   <td className="p-3 text-right tabular-nums">{formatPrice(p.returns)}</td>
                   <td className="p-3 text-right tabular-nums">
                     {formatPrice(Math.round(p.grossProfit))}
@@ -5229,6 +5235,7 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Pelanggan",
     "Faktur",
     "Laporan Keuangan",
+    "Rencana vs Realisasi",
     "Rekonsiliasi",
   ],
   kacab: [
@@ -5340,6 +5347,7 @@ function AdminPage({
   const [tab, setTab] = useState("");
   const [notice, setNotice] = useState("");
   const { db: fullDb, error: dbError } = useSalesDb();
+  const plan = usePlan();
   const branch = session?.branch;
   // Kepala cabang & staff hanya menerima data cabangnya sendiri.
   const db = useMemo(() => (fullDb && branch ? scopeDb(fullDb, branch) : fullDb), [fullDb, branch]);
@@ -5439,8 +5447,11 @@ function AdminPage({
                 reviews={branch ? reviews.filter((r) => r.branch === branch) : reviews}
                 returns={returns}
                 lockBranch={branch}
+                plan={plan}
               />
             ))}
+          {active === "Rencana vs Realisasi" &&
+            (!db || !report ? loading : <AdminPlan db={db} report={report} plan={plan} />)}
           {active === "Data Penjualan" && (
             <AdminSales
               report={dbError ? null : report}

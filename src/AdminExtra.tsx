@@ -1049,10 +1049,12 @@ export function AdminInvoices({ branch }: { branch?: string }) {
   return (
     <div className="space-y-5">
       <p className="text-xs leading-5 text-slate-500">
-        Sumber: sheet “Invoice” (14.775 faktur penjualan, cicilan, dan layanan). Nomor invoice
-        adalah kunci utama. Nama pelanggan, nama sales, dan baris barang tidak ada di sheet Invoice,
-        jadi diambil lewat kolom No Referensi ke sheet Pelanggan, Data Penjualan 2027, dan Detail
-        Transaksi Layanan. Klik satu baris untuk membuka faktur lengkap dan mengekspornya.
+        Sumber: tabel t_invoice_header dan t_invoice_detail di database sistem 2027. Nomor invoice
+        adalah kunci utama; setiap faktur memuat cabang, kasir, sales (dari m_pegawai), kanal
+        pesanan, cara bayar, dan baris barang/jasa lengkap dengan HPP. Tanggal kirim diambil dari
+        surat jalan. Tidak ada lagi faktur berstatus piutang: penjualan korporat dibayar di muka
+        lewat transfer bank dan penjualan cicilan dibayar penuh oleh mitra pembiayaan. Klik satu
+        baris untuk membuka faktur lengkap dan mengekspornya.
       </p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
@@ -1322,6 +1324,13 @@ export function AdminRecon() {
   const fixed = items.filter((i) => i.web === "Diperbaiki di web").length;
   return (
     <div className="space-y-5">
+      <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs leading-5 text-emerald-900">
+        <b>Catatan:</b> delapan temuan di bawah adalah hasil pemeriksaan workbook lama. Database
+        sistem 2027 (versi ternormalisasi) sudah memperbaiki sebagian besar di sumbernya: setiap
+        transaksi kini punya tepat satu faktur, PPN memakai tarif 12% atas DPP nilai lain 11/12
+        sehingga tidak ada lagi pencatatan ganda, dan tidak ada faktur berstatus piutang. Angka di
+        bawah tetap ditampilkan sebagai jejak audit, bukan kondisi web saat ini.
+      </p>
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Temuan" value={String(items.length)} />
         <Stat label="Sudah diperbaiki di web" value={String(fixed)} />

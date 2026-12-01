@@ -1,7 +1,11 @@
 """Konversi DB_HARTINI_toko_elektronik_2027.xlsx menjadi data untuk website.
 
 Pemakaian:
-    python3 scripts/build_data.py path/ke/DB_HARTINI_toko_elektronik_2027.xlsx
+    python3 scripts/build_data.py DB_HARTINI_toko_elektronik_2027.xlsx [Hartini_Database_Sistem_2027.xlsx]
+
+Argumen kedua (opsional) menyelaraskan harga, HPP, status pembayaran, biaya
+operasional, dan faktur dengan database sistem v3 sehingga angka 2027 sama
+dengan Feasibility Study.
 
 Menghasilkan:
     src/generated/catalog.json     produk, cabang, parameter (diimpor langsung oleh web)
@@ -206,7 +210,182 @@ def attributes_of(name, spec, category, price, subcategory):
     return out
 
 
-def main(xlsx):
+
+# ---------- penyelarasan dengan database sistem v3 (Feasibility Study) ----------
+# Workbook lama memakai HPP harga eceran, sedangkan FS dan database sistem 2027
+# memakai HPP setelah rabat volume. Selisihnya Rp42,5 miliar dan membuat margin
+# di dasbor jauh lebih tipis daripada rencana. Fungsi di bawah mengambil harga,
+# HPP, status pembayaran, biaya operasional, dan faktur dari database sistem,
+# lalu menempelkannya ke transaksi lama lewat kolom ref_transaksi_lama.
+
+
+def sheet(wb, name):
+    ws = wb[name]
+    it = ws.iter_rows(values_only=True)
+    head = [str(c) for c in next(it)]
+    return [dict(zip(head, r)) for r in it if r[0] is not None]
+
+
+def pay_lunas(metode, status, mitra):
+    """Tidak ada lagi penjualan berstatus hutang.
+
+    - Piutang korporat (termin 30 hari) -> dibayar di muka lewat transfer bank.
+    - Cicilan -> toko menerima penuh di muka dari mitra pembiayaan; kontrak
+      cicilan menjadi urusan pelanggan dengan mitra, bukan piutang toko.
+    - Kredit internal toko dialihkan ke mitra pembiayaan dengan cara yang sama.
+    """
+    if status == "Lunas":
+        return metode, "Lunas"
+    if status == "Piutang":
+        return "Transfer Bank", "Lunas"
+    partner = "Multifinance Sinar Dana" if mitra == "Kredit Internal Toko" else mitra
+    return "Cicilan 0%", f"Lunas (dibiayai {partner or 'mitra pembiayaan'})"
+
+
+def align_v3(v3_path, rows, skus, products, opex, returns, params, cust_name, cust_type, branches, services):
+    """Selaraskan angka 2027 dengan database sistem v3. Mengembalikan faktur baru."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(v3_path, read_only=True, data_only=True)
+    branch_of = {b["code"]: b["branch"] for b in branches}
+
+    # harga & HPP berlaku 2027 per SKU warna -> per model
+    model_of = {r["sku"]: r["kode_model"] for r in sheet(wb, "m_produk")}
+    nama_model = {r["kode_model"]: r["nama_model"] for r in sheet(wb, "m_produk_model")}
+    harga = {}
+    for r in sheet(wb, "m_harga_produk"):
+        harga[r["sku"]] = (num(r["hpp_satuan"]), num(r["harga_jual_incl_ppn"]))
+    model_price = {}
+    for sku, (cost, price) in harga.items():
+        model_price.setdefault(model_of[sku], (cost, price))
+
+    # faktur + barisnya
+    headers = {r["no_invoice"]: r for r in sheet(wb, "t_invoice_header")}
+    detail = {}
+    line_of_trx = {}
+    for d in sheet(wb, "t_invoice_detail"):
+        detail.setdefault(d["no_invoice"], []).append(d)
+        if d["jenis_baris"] == "Barang" and d["ref_transaksi_lama"]:
+            line_of_trx[d["ref_transaksi_lama"]] = d
+    kontrak = {r["no_invoice"]: r["mitra_pembiayaan"] for r in sheet(wb, "t_kontrak_cicilan")}
+    pegawai = {r["id_pegawai"]: r["nama"] for r in sheet(wb, "m_pegawai")}
+    layanan = {r["kode_layanan"]: r["nama_layanan"] for r in sheet(wb, "m_layanan")}
+    sj = {}
+    for r in sheet(wb, "t_surat_jalan_header"):
+        sj[r["no_invoice"]] = r
+
+    # 1) baris transaksi: harga, diskon, omzet, HPP, metode & status bayar
+    miss = 0
+    for row in rows:
+        d = line_of_trx.get(row[0])
+        if d is None:
+            miss += 1
+            continue
+        h_inv = headers.get(d["no_invoice"], {})
+        metode, status = pay_lunas(
+            h_inv.get("metode_bayar"), h_inv.get("status_pembayaran"), kontrak.get(d["no_invoice"])
+        )
+        row[4] = num(d["qty"])
+        row[5] = num(d["harga_satuan"])
+        row[6] = num(d["diskon_persen"], 4)
+        row[7] = num(d["subtotal"])
+        row[8] = num(d["hpp_satuan"]) * num(d["qty"])
+        row[9] = metode
+        row[12] = status
+
+    # 2) harga & HPP katalog
+    for p in products:
+        cost_price = model_price.get(p["id"])
+        if cost_price:
+            p["cost"], p["price"] = cost_price
+    for sku, v in skus.items():
+        if sku in model_price:
+            v[2] = model_price[sku][0]
+
+    # 3) retur mengikuti harga baru
+    row_of = {r[0]: r for r in rows}
+    for r in returns:
+        t = row_of.get(r["ref"])
+        if t and t[4]:
+            r["omzet"] = round(t[7] / t[4])
+            r["hpp"] = round(t[8] / t[4])
+
+    # 4) biaya operasional dari database sistem (kantor pusat dipisah)
+    opex.clear()
+    pusat = 0
+    for r in sheet(wb, "t_biaya_operasional"):
+        if str(r["kode_cabang"]) == "PST":
+            pusat += num(r["total"])
+            continue
+        opex.append([
+            num(r["bulan"]), branch_of.get(r["kode_cabang"], r["kode_cabang"]),
+            num(r["gaji_dan_tunjangan"]), num(r["sewa"]), num(r["listrik_air"]),
+            num(r["marketing_promosi"]), num(r["logistik_pengiriman"]), num(r["lain_lain"]),
+        ])
+    params["opexPusat"] = pusat
+    params["ppnRate"] = 0.12
+    params["dppFactor"] = 11 / 12
+
+    # 5) faktur dibangun ulang dari database sistem
+    invoices = []
+    for no, h_inv in headers.items():
+        metode, status = pay_lunas(
+            h_inv["metode_bayar"], h_inv["status_pembayaran"], kontrak.get(no)
+        )
+        lines = []
+        for d in sorted(detail.get(no, []), key=lambda d: d["no_baris"]):
+            if d["jenis_baris"] == "Barang":
+                kode = d["sku"]
+                nama = nama_model.get(model_of.get(d["sku"], ""), d["sku"])
+            elif d["jenis_baris"] == "Jasa":
+                kode = d["kode_layanan"]
+                nama = layanan.get(d["kode_layanan"], d["kode_layanan"])
+            else:
+                kode = d["kode_promo"] or "POTONGAN"
+                nama = f"Potongan {d['kode_promo'] or ''}".strip()
+            lines.append([kode, nama, num(d["qty"]), num(d["harga_satuan"]), num(d["subtotal"])])
+        kirim = sj.get(no)
+        if kirim:
+            tgl_kirim = serial(kirim["tanggal_diterima"]) or serial(kirim["tanggal_kirim"])
+            via = layanan.get(kirim["kode_layanan_ongkir"], "Dikirim")
+        else:
+            tgl_kirim = None
+            via = {
+                "Ambil di toko": "Dibawa langsung dari toko",
+                "Servis di lokasi/toko": "Layanan di tempat",
+            }.get(h_inv["metode_terima"], h_inv["metode_terima"])
+        total, dpp = num(h_inv["total_tagihan"]), num(h_inv["dpp"])
+        invoices.append([
+            no, h_inv["id_pelanggan"], cust_name.get(h_inv["id_pelanggan"], ""),
+            pegawai.get(h_inv["id_sales"], ""), branch_of.get(h_inv["kode_cabang"], h_inv["kode_cabang"]),
+            h_inv["jenis_invoice"], serial(h_inv["tanggal"]), serial(h_inv["jatuh_tempo"]),
+            tgl_kirim, via, status, f"{metode} · {h_inv['kanal']}", "",
+            total, dpp, total - dpp, lines, cust_type.get(h_inv["id_pelanggan"], ""),
+        ])
+    invoices.sort(key=lambda v: v[0])
+
+    # pendapatan jasa (dan potongan promo) per bulan per cabang, untuk laporan
+    svc = {}
+    for no, lines_h in detail.items():
+        h_inv = headers.get(no)
+        if not h_inv:
+            continue
+        bulan = pd.Timestamp(h_inv["tanggal"]).month
+        cab = branch_of.get(h_inv["kode_cabang"], h_inv["kode_cabang"])
+        for d in lines_h:
+            if d["jenis_baris"] == "Barang":
+                continue
+            key = (bulan, cab)
+            svc[key] = svc.get(key, 0) + num(d["subtotal"])
+    services.clear()
+    services.extend([b, c, round(v)] for (b, c), v in sorted(svc.items()))
+
+    print(f"selaras v3: {len(rows) - miss}/{len(rows)} transaksi, faktur {len(invoices)}, "
+          f"biaya cabang {len(opex)} baris, biaya pusat {pusat:,.0f}")
+    return invoices
+
+
+def main(xlsx, v3=None):
     sheets = [
         "Parameter", "Data Cabang", "Master Produk", "Data Penjualan 2027", "Stok Inventory",
         "Pelanggan", "Biaya Operasional", "Transaksi Layanan", "Detail Transaksi Layanan",
@@ -282,6 +461,8 @@ def main(xlsx):
         for _, r in x["Biaya Operasional"].iterrows()
         if isinstance(r["No Bulan"], (int, float)) and not pd.isna(r["No Bulan"]) and isinstance(r["Cabang"], str)
     ]
+
+    services = []  # [bulan, cabang, pendapatan jasa & potongan (termasuk PPN)]
 
     # ---------- retur (klaim Refund / Retur), 1 unit per klaim ----------
     K = x["Keluhan & Klaim Garansi"]
@@ -546,8 +727,18 @@ def main(xlsx):
                 cust_type.get(r["ID Pelanggan"], ""),
             ]
         )
+    if v3:
+        invoices = align_v3(
+            v3, rows, skus, products, opex, returns, params, cust_name, cust_type, branches, services
+        )
     no_sales = sum(1 for v in invoices if not v[3])
     no_lines = sum(1 for v in invoices if not v[16])
+    dpp = sum(r[7] for r in rows) / (1 + params["ppn"])
+    hpp_total = sum(r[8] for r in rows)
+    print(f"penjualan DPP {dpp / 1e9:.2f} M, HPP {hpp_total / 1e9:.2f} M, "
+          f"laba kotor {(dpp - hpp_total) / 1e9:.2f} M, "
+          f"jasa {sum(v[2] for v in services) / (1 + params["ppn"]) / 1e9:.2f} M, "
+          f"biaya operasional {sum(sum(o[2:8]) for o in opex) / 1e9:.2f} M")
 
     # ---------- tulis ----------
     gen = ROOT / "src" / "generated"
@@ -556,7 +747,8 @@ def main(xlsx):
     dump = lambda p, o: p.write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":")))
     dump(gen / "catalog.json", {"products": products, "branches": branches, "params": params, "tariffs": tariffs,
                                 "refDate": REF.strftime("%Y-%m-%d"), "lastCustomerNo": len(customers)})
-    dump(pub / "sales-2027.json", {"rows": rows, "skus": skus, "opex": opex, "returns": returns, "ship": ship})
+    dump(pub / "sales-2027.json", {"rows": rows, "skus": skus, "opex": opex, "returns": returns, "ship": ship,
+                                   "services": services})
     dump(pub / "customers-2027.json", customers)
     dump(pub / "reviews-2027.json", reviews)
     dump(pub / "recon-2027.json", recon)
@@ -571,6 +763,6 @@ def main(xlsx):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

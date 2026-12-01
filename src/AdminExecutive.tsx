@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { Order, Review } from "./orders";
 import {
   MONTHS,
+  dppOf,
   isCountedReturn,
   pnl,
   serialToDate,
@@ -13,11 +14,15 @@ import {
   type SalesDb,
   type Tx,
 } from "./finance";
+import { profitTargetTable, targetTable, type Plan } from "./plan";
 
+// Ambang di bawah ini diturunkan dari Feasibility Study tahun 1 (dasar DPP):
+// laba kotor 82,37/418,66 = 19,7%; laba kontribusi cabang 28,32/431,0 = 6,6%;
+// biaya operasional cabang 52,98/418,45 = 12,7%, dibulatkan jadi batas 13%.
 export const TARGET = {
-  netMargin: 0.04, // laba bersih / omzet bersih
-  grossMargin: 0.16,
-  opexRatio: 0.12, // batas atas biaya operasional / omzet
+  netMargin: 0.066, // laba usaha cabang / penjualan DPP
+  grossMargin: 0.197,
+  opexRatio: 0.13, // batas atas biaya operasional cabang / penjualan DPP
 };
 
 // Warna: seri (realisasi biru, target oranye) & status, dari palet yang tervalidasi CVD.
@@ -69,7 +74,7 @@ function hash(text: string) {
 
 // ---------- model data ----------
 type Model = ReturnType<typeof buildModel>;
-function buildModel(db: SalesDb) {
+function buildModel(db: SalesDb, targets?: Record<string, number[]>) {
   const monthOf = new Map<number, number>();
   const idx: Record<string, Tx[][]> = {};
   const companyMonth = Array(12).fill(0) as number[];
@@ -82,11 +87,12 @@ function buildModel(db: SalesDb) {
     branchYear[t.branch] = (branchYear[t.branch] || 0) + t.omzet;
   }
   const year = companyMonth.reduce((a, b) => a + b, 0);
-  // Pola anggaran: separuh mengikuti musiman aktual, separuh rata per bulan (lebih halus).
+  // Pola anggaran cadangan, dipakai hanya bila target resmi belum termuat.
   const season = companyMonth.map((v) => 0.5 * (v / year) + 0.5 / 12);
-  // Target omzet cabang = omzet tahunan × faktor ambisi (0,94–1,08, tetap per cabang) × musiman.
   const factor = (b: string) => 0.94 + hash(b + "target") * 0.14;
-  const target = (b: string, m: number) => (branchYear[b] || 0) * factor(b) * season[m];
+  // Target resmi: sheet t_target_cabang (target penjualan DPP per cabang per bulan).
+  const target = (b: string, m: number) =>
+    targets?.[b]?.[m] ?? dppOf((branchYear[b] || 0) * factor(b) * season[m]);
   return { idx, monthOf, target, branches: Object.keys(idx).sort() };
 }
 
@@ -580,6 +586,7 @@ export default function AdminExecutive({
   reviews,
   returns,
   lockBranch,
+  plan,
 }: {
   db: SalesDb;
   report: Report;
@@ -588,8 +595,12 @@ export default function AdminExecutive({
   returns: ReturnEntry[];
   /** Kepala cabang: dasbor dikunci ke cabangnya, tanpa perbandingan antarcabang. */
   lockBranch?: string;
+  /** rencana FS + target cabang; bila belum termuat dasbor memakai target cadangan */
+  plan?: Plan | null;
 }) {
-  const model = useMemo(() => buildModel(db), [db]);
+  const targets = useMemo(() => (plan ? targetTable(plan) : undefined), [plan]);
+  const profitTargets = useMemo(() => (plan ? profitTargetTable(plan) : null), [plan]);
+  const model = useMemo(() => buildModel(db, targets), [db, targets]);
   const [month, setMonth] = useState(11);
   const [branch, setBranch] = useState(lockBranch ?? ALL);
   const [cardPeriod, setCardPeriod] = useState<"bulan" | "ytd">("bulan");
@@ -604,7 +615,7 @@ export default function AdminExecutive({
     const y = pnl(report, scope, ytd);
     const tMonth = sumTarget(model, scope, [month]);
     const tYtd = sumTarget(model, scope, ytd);
-    const monthly = range(11).map((m) => pnl(report, scope, [m]).net);
+    const monthly = range(11).map((m) => pnl(report, scope, [m]).dpp);
     const monthlyTarget = range(11).map((m) => sumTarget(model, scope, [m]));
 
     // baris transaksi toko untuk analisis detail
@@ -662,26 +673,26 @@ export default function AdminExecutive({
       const months = cardPeriod === "bulan" ? [month] : ytd;
       const p = pnl(report, [b], months);
       const t = sumTarget(model, [b], months);
-      const pPrev = month > 0 ? pnl(report, [b], [month - 1]).net : 0;
+      const pPrev = month > 0 ? pnl(report, [b], [month - 1]).dpp : 0;
       return {
         b,
-        net: p.net,
-        ach: t ? p.net / t : 0,
-        growth: cardPeriod === "bulan" && pPrev ? p.net / pPrev - 1 : null,
+        dpp: p.dpp,
+        ach: t ? p.dpp / t : 0,
+        growth: cardPeriod === "bulan" && pPrev ? p.dpp / pPrev - 1 : null,
         gm: p.grossMargin,
-        opex: p.net ? p.opex.total / p.net : 0,
+        opex: p.dpp ? p.opex.total / p.dpp : 0,
         profit: p.operatingProfit,
         margin: p.operatingMargin,
         returns: p.returns,
       };
     });
     const achMonth = model.branches.map((b) => {
-      const n = pnl(report, [b], [month]).net;
+      const n = pnl(report, [b], [month]).dpp;
       return { b, ach: n / (model.target(b, month) || 1) };
     });
 
     const companyAch =
-      pnl(report, model.branches, [month]).net / (sumTarget(model, model.branches, [month]) || 1);
+      pnl(report, model.branches, [month]).dpp / (sumTarget(model, model.branches, [month]) || 1);
 
     return {
       cur,
@@ -705,11 +716,16 @@ export default function AdminExecutive({
   }, [report, model, db, scope.join("|"), month, cardPeriod]);
 
   const { cur, y } = v;
-  const achM = v.cur.net / (v.tMonth || 1);
-  const profitTargetM = v.tMonth * TARGET.netMargin;
-  const profitTargetY = v.tYtd * TARGET.netMargin;
+  const achM = v.cur.dpp / (v.tMonth || 1);
+  // Target laba: kolom target_laba_kontribusi (t_target_cabang) bila rencana termuat.
+  const sumProfitTarget = (months: number[]) =>
+    profitTargets
+      ? scope.reduce((s, b) => s + months.reduce((t, m) => t + (profitTargets[b]?.[m] ?? 0), 0), 0)
+      : null;
+  const profitTargetM = sumProfitTarget([month]) ?? v.tMonth * TARGET.netMargin;
+  const profitTargetY = sumProfitTarget(ytd) ?? v.tYtd * TARGET.netMargin;
   const achProfitY = profitTargetY ? y.operatingProfit / profitTargetY : 0;
-  const mom = v.prev?.net ? cur.net / v.prev.net - 1 : null;
+  const mom = v.prev?.dpp ? cur.dpp / v.prev.dpp - 1 : null;
 
   const sortedCards = [...v.cards].sort((a, b) =>
     sortKey === "profit"
@@ -753,7 +769,7 @@ export default function AdminExecutive({
             {losers
               .map(
                 (l) =>
-                  `${l.b} (${rp(l.p.operatingProfit)}, rasio biaya ${pct(l.p.opex.total / (l.p.net || 1), 0)})`,
+                  `${l.b} (${rp(l.p.operatingProfit)}, rasio biaya ${pct(l.p.opex.total / (l.p.dpp || 1), 0)})`,
               )
               .join(", ")}
             . Biaya tetapnya terlalu besar dibanding omzet. Perlu dievaluasi: efisiensi sewa dan
@@ -762,7 +778,7 @@ export default function AdminExecutive({
         ),
       });
   } else if (lockBranch) {
-    const ratio = y.opex.total / (y.net || 1);
+    const ratio = y.opex.total / (y.dpp || 1);
     notes.push({
       s: y.operatingProfit < 0 ? "bad" : statusOf(achProfitY),
       text: (
@@ -798,8 +814,8 @@ export default function AdminExecutive({
         </>
       ),
     });
-    const ratio = y.opex.total / (y.net || 1);
-    const coRatio = co.opex.total / (co.net || 1);
+    const ratio = y.opex.total / (y.dpp || 1);
+    const coRatio = co.opex.total / (co.dpp || 1);
     notes.push({
       s: ratio <= TARGET.opexRatio ? "good" : "bad",
       text: (
@@ -951,8 +967,8 @@ export default function AdminExecutive({
         <div className="order-1 grid min-w-0 gap-5 xl:order-none">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi
-              label="Omzet bersih"
-              value={rp(cur.net)}
+              label="Penjualan (tanpa PPN)"
+              value={rp(cur.dpp)}
               status={statusOf(achM)}
               chip={`${pct(achM, 0)} target`}
               hint={
@@ -994,7 +1010,10 @@ export default function AdminExecutive({
           </div>
 
           <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1fr)_280px]">
-            <Panel title="Omzet bersih bulanan" note="Realisasi vs target · miliar Rp">
+            <Panel
+              title="Penjualan bulanan"
+              note="Realisasi vs target resmi · tanpa PPN · miliar Rp"
+            >
               <MonthlyChart actual={v.monthly} target={v.monthlyTarget} month={month} />
             </Panel>
             <Panel title="Profil penjualan" note={`${MONTHS[month]}, transaksi toko`}>
@@ -1007,7 +1026,7 @@ export default function AdminExecutive({
                   ["Porsi pembeli korporat", pct(v.profile.corporate, 0)],
                   ["Porsi cicilan 0%", pct(v.profile.installment, 0)],
                   ["Biaya operasional", rp(cur.opex.total)],
-                  ["Rasio biaya / omzet", pct(cur.opex.total / (cur.net || 1))],
+                  ["Rasio biaya / omzet", pct(cur.opex.total / (cur.dpp || 1))],
                   ["Retur", rp(cur.returns)],
                 ].map(([k, val]) => (
                   <div
@@ -1162,7 +1181,7 @@ export default function AdminExecutive({
                     className={`cursor-pointer whitespace-nowrap border-b border-slate-50 tabular-nums hover:bg-slate-50 ${branch === c.b ? "bg-blue-50/60" : ""}`}
                   >
                     <td className="px-5 py-2.5 font-semibold text-[#0F1B33]">{c.b}</td>
-                    <td className="px-5 py-2.5 text-right">{rp(c.net)}</td>
+                    <td className="px-5 py-2.5 text-right">{rp(c.dpp)}</td>
                     <td className="px-5 py-2.5 text-right">{pct(c.ach, 0)}</td>
                     <td className="px-5 py-2.5 text-right">
                       {c.growth === null
@@ -1256,7 +1275,7 @@ export default function AdminExecutive({
               max={Math.max(
                 0.06,
                 ...(["gaji", "sewa", "listrik", "marketing", "logistik", "lain"] as const).map(
-                  (k) => y.opex[k] / (y.net || 1),
+                  (k) => y.opex[k] / (y.dpp || 1),
                 ),
               )}
               rows={(
@@ -1270,14 +1289,14 @@ export default function AdminExecutive({
                 ] as const
               ).map(([k, l]) => ({
                 name: l,
-                value: y.opex[k] / (y.net || 1),
-                text: pct(y.opex[k] / (y.net || 1)),
+                value: y.opex[k] / (y.dpp || 1),
+                text: pct(y.opex[k] / (y.dpp || 1)),
                 sub: <span className="text-[11px] text-slate-500">{rp(y.opex[k])} ·</span>,
               }))}
             />
             <p className="mt-3 text-[11px] text-slate-500">
-              Total {rp(y.opex.total)} = {pct(y.opex.total / (y.net || 1))} dari omzet. Omzet per Rp
-              1 biaya marketing: Rp {dec(y.net / (y.opex.marketing || 1), 0)}.
+              Total {rp(y.opex.total)} = {pct(y.opex.total / (y.dpp || 1))} dari omzet. Omzet per Rp
+              1 biaya marketing: Rp {dec(y.dpp / (y.opex.marketing || 1), 0)}.
             </p>
           </Panel>
         </div>

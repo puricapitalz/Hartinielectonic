@@ -2,7 +2,15 @@
 // Sumber data ada di public/data/sales-2027.json; ganti loader & store dengan
 // query Supabase (tabel `sales`, `returns`, `opex`) nanti.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { params } from "./data";
 import type { Order } from "./orders";
+
+/**
+ * PPN efektif 11% = 12% x DPP nilai lain (11/12), sesuai ref_pajak di database
+ * sistem. Harga jual dan omzet di sini SUDAH termasuk PPN, jadi dasar laporan
+ * laba rugi (DPP) = omzet / 1,11.
+ */
+export const dppOf = (inclPpn: number) => inclPpn / (1 + params.ppn);
 
 export type TxStatus = "Diproses" | "Dalam Pengiriman" | "Siap Diambil" | "Selesai" | "Dibatalkan";
 export type Delivery = "Kirim ke alamat" | "Ambil di toko";
@@ -51,6 +59,8 @@ export type SalesDb = {
   /** retur dari sheet Keluhan & Klaim Garansi (penanganan Refund / Retur) */
   returns: ReturnEntry[];
   ship: Record<string, Shipment>;
+  /** pendapatan jasa & potongan promo per bulan per cabang (termasuk PPN) */
+  services: Array<{ month: number; branch: string; revenue: number }>;
 };
 
 /** Tanggal acuan laporan = 31 Des 2027 (serial Excel). */
@@ -112,6 +122,11 @@ function loadDb(): Promise<SalesDb> {
         ]),
       ),
       skus: j.skus,
+      services: ((j.services ?? []) as any[][]).map((a) => ({
+        month: a[0],
+        branch: a[1],
+        revenue: a[2],
+      })),
       opex: (j.opex as any[][]).map((a) => ({
         month: a[0],
         branch: a[1],
@@ -253,7 +268,7 @@ export function useLedgerStore(excelReturns: ReturnEntry[] = []) {
 }
 
 type Cell = { omzet: number; hpp: number; qty: number; trx: number };
-type MonthAgg = { base: Cell; online: Cell; ret: Cell; opex: OpexCats };
+type MonthAgg = { base: Cell; online: Cell; ret: Cell; opex: OpexCats; svc: number };
 const cell = (): Cell => ({ omzet: 0, hpp: 0, qty: 0, trx: 0 });
 const opexZero = (): OpexCats => ({
   gaji: 0,
@@ -263,7 +278,13 @@ const opexZero = (): OpexCats => ({
   logistik: 0,
   lain: 0,
 });
-const agg = (): MonthAgg => ({ base: cell(), online: cell(), ret: cell(), opex: opexZero() });
+const agg = (): MonthAgg => ({
+  base: cell(),
+  online: cell(),
+  ret: cell(),
+  opex: opexZero(),
+  svc: 0,
+});
 
 export type Report = {
   branches: string[];
@@ -292,6 +313,7 @@ export function buildReport(db: SalesDb, orders: Order[], returns: ReturnEntry[]
     a.trx += 1;
     addCat(t.sku, t.omzet, t.qty);
   }
+  for (const s of db.services) ensure(s.branch)[s.month - 1].svc += s.revenue;
   for (const o of db.opex) {
     const x = ensure(o.branch)[o.month - 1].opex;
     (Object.keys(x) as Array<keyof OpexCats>).forEach((k) => (x[k] += o[k]));
@@ -326,6 +348,12 @@ export type Pnl = {
   gross: number;
   returns: number;
   net: number;
+  /** pendapatan jasa purna jual (termasuk PPN) */
+  svc: number;
+  /** penjualan tanpa PPN: dasar laporan laba rugi & target */
+  dpp: number;
+  /** PPN keluaran yang disetor */
+  ppn: number;
   hpp: number;
   grossProfit: number;
   grossMargin: number;
@@ -340,6 +368,7 @@ export function pnl(report: Report, branches: string[], months: number[]): Pnl {
   let baseGross = 0,
     onlineGross = 0,
     returns = 0,
+    svc = 0,
     hpp = 0,
     qty = 0,
     trx = 0;
@@ -351,6 +380,7 @@ export function pnl(report: Report, branches: string[], months: number[]): Pnl {
       baseGross += a.base.omzet;
       onlineGross += a.online.omzet;
       returns += a.ret.omzet;
+      svc += a.svc;
       hpp += a.base.hpp + a.online.hpp - a.ret.hpp;
       qty += a.base.qty + a.online.qty - a.ret.qty;
       trx += a.base.trx + a.online.trx;
@@ -361,20 +391,24 @@ export function pnl(report: Report, branches: string[], months: number[]): Pnl {
     }
   const gross = baseGross + onlineGross;
   const net = gross - returns;
-  const grossProfit = net - hpp;
+  const dpp = dppOf(net + svc);
+  const grossProfit = dpp - hpp;
   const operatingProfit = grossProfit - opex.total;
   return {
     baseGross,
     onlineGross,
+    svc,
+    dpp,
+    ppn: net + svc - dpp,
     gross,
     returns,
     net,
     hpp,
     grossProfit,
-    grossMargin: net ? grossProfit / net : 0,
+    grossMargin: dpp ? grossProfit / dpp : 0,
     opex,
     operatingProfit,
-    operatingMargin: net ? operatingProfit / net : 0,
+    operatingMargin: dpp ? operatingProfit / dpp : 0,
     qty,
     trx,
   };
