@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   AirVent,
-  ArrowLeft,
   ArrowRight,
   BadgePercent,
   Banknote,
@@ -17,7 +16,6 @@ import {
   CircleHelp,
   CreditCard,
   Drill,
-  Gift,
   Heart,
   Headphones,
   Laptop,
@@ -36,11 +34,9 @@ import {
   ShoppingBag,
   ShoppingCart,
   Smartphone,
-  Snowflake,
   Sparkles,
   Star,
   Store,
-  TreePine,
   Truck,
   Tv,
   UserRound,
@@ -56,9 +52,12 @@ import {
   categories,
   formatPrice,
   nearestBranch,
+  netPrice,
   params,
   pointsFor,
   products,
+  PROMO,
+  promoPct,
   provinces,
   quoteShipping,
   tariffs,
@@ -161,36 +160,14 @@ const navItems: Array<[string, Page]> = [
   ["Kontak", "contact"],
 ];
 
-type PromoSlide = {
-  eyebrow: string;
-  title: string;
-  text: string;
-  label: string;
-  gradient: string;
-  /** flyer siap pakai; bila ada, banner menampilkan gambar ini utuh */
-  image?: string;
-  alt?: string;
+/** Satu flyer landing page: periode Natal & Tahun Baru 1-31 Desember 2027. */
+const promoFlyer = {
+  title: "Diskon up to 25%, tanpa minimum belanja.",
+  text: "Berlaku 1-31 Desember 2027 untuk TV, laptop, mesin cuci, kulkas, dan produk pilihan pendukung perayaan Natal.",
+  label: "Diskon s.d. 25%",
+  image: `${import.meta.env.BASE_URL}promo-natal-2027.jpg`,
+  alt: "Promo Natal dan Tahun Baru HARTINI, diskon hingga 25 persen tanpa minimum belanja, 1 sampai 31 Desember 2027",
 };
-
-/** Dua flyer landing page: periode Natal & Tahun Baru 1-31 Desember 2027. */
-const promoSlides: PromoSlide[] = [
-  {
-    eyebrow: "PROMO NATAL & TAHUN BARU",
-    title: "Diskon up to 25%, tanpa minimum belanja.",
-    text: "Berlaku 1-31 Desember 2027 untuk TV, laptop, mesin cuci, kulkas, dan produk pilihan pendukung perayaan Natal.",
-    label: "Diskon s.d. 25%",
-    gradient: "from-[#0B1C42] via-[#12285C] to-[#2258A6]",
-    image: `${import.meta.env.BASE_URL}promo-natal-2027.jpg`,
-    alt: "Promo Natal dan Tahun Baru HARTINI, diskon hingga 25 persen tanpa minimum belanja, 1 sampai 31 Desember 2027",
-  },
-  {
-    eyebrow: "KELENGKAPAN NATAL & TAHUN BARU",
-    title: "Lengkapi malam Natal & Tahun Baru.",
-    text: "Satu malam kumpul, semua perlengkapannya siap: Smart TV untuk nonton bareng, audio untuk lagu Natal, kulkas dan air fryer untuk hidangan tahun baru.",
-    label: "Paket Kumpul Keluarga",
-    gradient: "from-[#13351F] via-[#0E4A2B] to-[#1C7A4A]",
-  },
-];
 
 function Logo({ inverse = false }: { inverse?: boolean }) {
   return (
@@ -398,6 +375,34 @@ function useStorefront() {
   );
 }
 
+/** Harga jual. Saat promo, harga normal dicoret dan potongannya ditandai. */
+function PriceTag({ product, big = false }: { product: Product; big?: boolean }) {
+  const pct = promoPct(product);
+  if (!pct)
+    return (
+      <p className={`font-heading font-extrabold text-[#12285C] ${big ? "text-3xl" : "text-base"}`}>
+        {formatPrice(product.price)}
+      </p>
+    );
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <p
+          className={`font-heading font-extrabold text-[#C81E1E] ${big ? "text-3xl" : "text-base"}`}
+        >
+          {formatPrice(netPrice(product))}
+        </p>
+        <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-[11px] font-extrabold text-[#C81E1E]">
+          -{Math.round(pct * 100)}%
+        </span>
+      </div>
+      <p className={`mt-0.5 text-slate-400 ${big ? "text-sm" : "text-xs"}`}>
+        Harga normal <s>{formatPrice(product.price)}</s>
+      </p>
+    </div>
+  );
+}
+
 function ProductCard({
   product,
   addToCart,
@@ -451,9 +456,7 @@ function ProductCard({
           <span className="text-slate-300">•</span> {product.sold.toLocaleString("id-ID")} terjual
         </div>
         <div className="mt-3">
-          <p className="font-heading text-base font-extrabold text-[#12285C]">
-            {formatPrice(product.price)}
-          </p>
+          <PriceTag product={product} />
         </div>
         <div className="mt-3 inline-flex w-fit items-center gap-1 rounded-md bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700">
           <CreditCard size={11} /> Cicilan 0%
@@ -492,139 +495,36 @@ function ProductCard({
   );
 }
 
-/** Dekorasi Natal tipis di latar flyer kedua. */
-function Snow({ className, size }: { className: string; size: number }) {
-  return <Snowflake className={`pointer-events-none absolute ${className}`} size={size} />;
-}
-
-function PromoBanner({ slide, setSlide }: { slide: number; setSlide: (n: number) => void }) {
-  const promo = promoSlides[slide];
+/** Flyer promo landing page: satu gambar, klik untuk melihat produk diskon. */
+function PromoBanner() {
   return (
     <div>
-      <div className="relative aspect-[16/9] overflow-hidden rounded-[22px] shadow-[0_24px_55px_rgba(18,40,92,.18)] sm:rounded-[28px]">
-        {promo.image ? (
-          <button
-            onClick={() => go("promo")}
-            className="group block h-full w-full"
-            aria-label={`${promo.label}. Lihat halaman promo`}
-          >
-            <img
-              src={promo.image}
-              alt={promo.alt ?? promo.title}
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-            />
-          </button>
-        ) : (
-          <div className={`relative h-full w-full bg-gradient-to-br ${promo.gradient} text-white`}>
-            <div className="absolute inset-0 opacity-30 [background-image:radial-gradient(circle_at_72%_32%,white_0,transparent_45%)]" />
-            <div className="absolute -left-20 -top-14 h-10 w-[70%] rotate-[-14deg] bg-gradient-to-r from-[#F0C75E] via-[#D79C2A] to-transparent opacity-70 sm:h-14" />
-            <div className="absolute -bottom-12 -right-16 h-9 w-[55%] rotate-[-14deg] bg-gradient-to-l from-[#F0C75E] via-[#D79C2A]/80 to-transparent opacity-60 sm:h-12" />
-            <TreePine
-              className="pointer-events-none absolute right-[4%] top-1/2 -translate-y-1/2 text-white/[.07]"
-              size={420}
-              strokeWidth={0.8}
-            />
-            <Snow className="left-[6%] top-[26%] text-white/25" size={22} />
-            <Snow className="left-[44%] top-[16%] text-white/15" size={16} />
-            <Snow className="bottom-[26%] left-[38%] text-[#F0C75E]/25" size={24} />
-            <Snow className="right-[46%] top-[62%] text-white/15" size={18} />
-            <div className="relative flex h-full flex-col justify-center gap-3 px-5 py-4 sm:gap-5 sm:px-10 sm:py-8 lg:px-16">
-              <div className="flex items-center gap-4 sm:gap-8">
-                <div className="min-w-0 flex-1">
-                  <span className="hidden w-fit items-center gap-1.5 rounded-full border border-[#F0C75E]/50 bg-black/20 px-2.5 py-1 text-[9px] font-bold tracking-wide text-[#F7DD9B] backdrop-blur sm:inline-flex sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs">
-                    <Gift size={13} /> {promo.eyebrow}
-                  </span>
-                  <h1 className="font-heading text-[16px] font-extrabold leading-[1.15] tracking-tight drop-shadow-sm sm:mt-4 sm:text-[34px] lg:text-[46px]">
-                    {promo.title}
-                  </h1>
-                  <p className="mt-1.5 hidden max-w-md text-xs leading-5 text-white/80 sm:mt-4 sm:block sm:text-sm sm:leading-6">
-                    {promo.text}
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-2 sm:mt-7 sm:gap-3">
-                    <Button
-                      onClick={() => go("catalog")}
-                      className="min-h-8 px-3 text-[11px] sm:min-h-12 sm:px-6 sm:text-sm"
-                    >
-                      Belanja Sekarang <ArrowRight size={15} />
-                    </Button>
-                    <Button
-                      onClick={() => go("promo")}
-                      variant="outline"
-                      className="hidden border-white/35 bg-white/10 text-white hover:bg-white/20 sm:inline-flex sm:min-h-12 sm:px-6 sm:text-sm"
-                    >
-                      Lihat Promo
-                    </Button>
-                  </div>
-                </div>
-                <div className="shrink-0 text-center">
-                  <span className="block text-[9px] font-bold uppercase tracking-[.22em] text-white/75 sm:text-sm">
-                    Diskon up to
-                  </span>
-                  <strong className="-mt-1 block bg-gradient-to-b from-[#FFF3CF] via-[#F0C75E] to-[#C98C1E] bg-clip-text font-heading text-[66px] font-extrabold leading-[.88] tracking-tight text-transparent drop-shadow-[0_6px_16px_rgba(0,0,0,.35)] sm:text-[140px] lg:text-[186px]">
-                    25%
-                  </strong>
-                  <span className="mt-1 inline-block rounded-full bg-[#F0C75E] px-2.5 py-0.5 text-[9px] font-extrabold text-[#0B1C42] shadow-lg sm:mt-2 sm:px-4 sm:py-1.5 sm:text-xs">
-                    Tanpa minimum belanja
-                  </span>
-                  <span className="mt-1 block text-[9px] font-semibold text-white/70 sm:mt-2 sm:text-xs">
-                    1 - 31 Desember 2027
-                  </span>
-                </div>
-              </div>
-              <div className="hidden items-center gap-2 overflow-hidden rounded-full border border-[#F0C75E]/50 bg-black/20 px-3 py-1.5 text-[9px] font-semibold backdrop-blur sm:flex sm:gap-4 sm:px-6 sm:py-3 sm:text-xs">
-                <Star size={13} className="shrink-0 fill-[#F0C75E] text-[#F0C75E]" />
-                <span className="shrink-0 text-[#F7DD9B]">Kelengkapan perayaan</span>
-                <span className="hidden h-4 w-px shrink-0 bg-white/20 sm:block" />
-                <span className="flex min-w-0 items-center gap-2 truncate text-white/85 sm:gap-4">
-                  <span className="flex items-center gap-1.5">
-                    <Tv size={14} /> Smart TV
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <Headphones size={14} /> Home Audio
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <Refrigerator size={14} /> Kulkas
-                  </span>
-                  <span className="hidden items-center gap-1.5 sm:flex">
-                    <WashingMachine size={14} /> Mesin Cuci
-                  </span>
-                  <span className="hidden items-center gap-1.5 sm:flex">
-                    <Zap size={14} /> Air Fryer
-                  </span>
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-      <div className="mt-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {promoSlides.map((p, index) => (
-            <button
-              key={p.label}
-              onClick={() => setSlide(index)}
-              className={`h-2 rounded-full transition-all ${index === slide ? "w-8 bg-[#12285C]" : "w-2 bg-slate-300"}`}
-              aria-label={`Tampilkan flyer ${index + 1}: ${p.label}`}
-              aria-current={index === slide}
-            />
-          ))}
-          <span className="ml-2 text-xs font-semibold text-slate-500">{promo.label}</span>
-        </div>
+      <button
+        onClick={() => go("promo")}
+        className="group relative block aspect-[16/9] w-full overflow-hidden rounded-[22px] shadow-[0_24px_55px_rgba(18,40,92,.18)] sm:rounded-[28px]"
+        aria-label={`${promoFlyer.label}. Lihat pilihan produk diskon`}
+      >
+        <img
+          src={promoFlyer.image}
+          alt={promoFlyer.alt}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+        />
+        <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-[#FF7A1A] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-lg sm:bottom-5 sm:right-5 sm:gap-2 sm:px-5 sm:py-2.5 sm:text-sm">
+          Lihat Produk Diskon <ArrowRight size={15} />
+        </span>
+      </button>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs font-semibold text-slate-500">
+          <span className="font-extrabold text-[#FF7A1A]">{promoFlyer.label}</span> · {PROMO.period}{" "}
+          · {PROMO.note}
+        </p>
         <div className="flex gap-2">
-          <button
-            onClick={() => setSlide((slide - 1 + promoSlides.length) % promoSlides.length)}
-            className="icon-button size-10 border border-slate-200"
-            aria-label="Flyer sebelumnya"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <button
-            onClick={() => setSlide((slide + 1) % promoSlides.length)}
-            className="icon-button size-10 border border-slate-200"
-            aria-label="Flyer berikutnya"
-          >
-            <ArrowRight size={18} />
-          </button>
+          <Button onClick={() => go("promo")} className="min-h-10 px-4 text-xs">
+            Produk Diskon <ArrowRight size={14} />
+          </Button>
+          <Button onClick={() => go("catalog")} variant="outline" className="min-h-10 px-4 text-xs">
+            Semua Produk
+          </Button>
         </div>
       </div>
     </div>
@@ -633,15 +533,7 @@ function PromoBanner({ slide, setSlide }: { slide: number; setSlide: (n: number)
 
 function HomePage({ addToCart }: { addToCart: (product: Product) => void }) {
   const shop = useStorefront();
-  const [slide, setSlide] = useState(0);
   const [search, setSearch] = useState("");
-  useEffect(() => {
-    const timer = window.setInterval(
-      () => setSlide((value) => (value + 1) % promoSlides.length),
-      6000,
-    );
-    return () => window.clearInterval(timer);
-  }, []);
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     go("catalog", search);
@@ -666,7 +558,7 @@ function HomePage({ addToCart }: { addToCart: (product: Product) => void }) {
               Cari
             </Button>
           </form>
-          <PromoBanner slide={slide} setSlide={setSlide} />
+          <PromoBanner />
         </div>
       </section>
 
@@ -1039,9 +931,9 @@ function CompareDialog({
           <tbody>
             <CompareRow
               label="Harga"
-              a={formatPrice(a.price)}
-              b={formatPrice(b.price)}
-              better={pick(a.price, b.price, false)}
+              a={formatPrice(netPrice(a))}
+              b={formatPrice(netPrice(b))}
+              better={pick(netPrice(a), netPrice(b), false)}
             />
             <CompareRow
               label="Rating"
@@ -1069,9 +961,9 @@ function CompareDialog({
             />
             <CompareRow
               label="Cicilan 12 bulan"
-              a={`${formatPrice(Math.ceil(a.price / 12))}/bulan`}
-              b={`${formatPrice(Math.ceil(b.price / 12))}/bulan`}
-              better={pick(a.price, b.price, false)}
+              a={`${formatPrice(Math.ceil(netPrice(a) / 12))}/bulan`}
+              b={`${formatPrice(Math.ceil(netPrice(b) / 12))}/bulan`}
+              better={pick(netPrice(a), netPrice(b), false)}
             />
             <CompareRow label="Sub-kategori" a={a.subcategory} b={b.subcategory} />
             <CompareRow label="Warna" a={a.color} b={b.color} />
@@ -1174,6 +1066,7 @@ function CatalogPage({
   const [brand, setBrand] = useState("Semua");
   const [sort, setSort] = useState("Terlaris");
   const [discountOnly, setDiscountOnly] = useState(false);
+  const [promoOnly, setPromoOnly] = useState(false);
   const [inStock, setInStock] = useState(false);
   const [mobileFilter, setMobileFilter] = useState(false);
   // Bandingkan: maksimal 2 produk dan harus satu kategori.
@@ -1215,15 +1108,16 @@ function CatalogPage({
         (category === "Semua" || p.category === category) &&
         (brand === "Semua" || p.brand === brand) &&
         (!discountOnly || p.rating >= 4) &&
+        (!promoOnly || promoPct(p) > 0) &&
         (!inStock || live[p.id].stock > 0),
     );
-    if (sort === "Termurah") result = [...result].sort((a, b) => a.price - b.price);
-    if (sort === "Termahal") result = [...result].sort((a, b) => b.price - a.price);
+    if (sort === "Termurah") result = [...result].sort((a, b) => netPrice(a) - netPrice(b));
+    if (sort === "Termahal") result = [...result].sort((a, b) => netPrice(b) - netPrice(a));
     if (sort === "Rating tertinggi")
       result = [...result].sort((a, b) => b.rating - a.rating || b.reviewCount - a.reviewCount);
     if (sort === "Terlaris") result = [...result].sort((a, b) => b.sold - a.sold);
     return result;
-  }, [query, category, brand, sort, discountOnly, inStock, live, shop]);
+  }, [query, category, brand, sort, discountOnly, promoOnly, inStock, live, shop]);
   const filters = (
     <div className="space-y-6">
       <FilterBlock label="Kategori">
@@ -1248,6 +1142,14 @@ function CatalogPage({
           <input className="field px-3 text-xs" placeholder="Maksimum" />
         </div>
       </FilterBlock>
+      <label className="filter-check">
+        <input
+          type="checkbox"
+          checked={promoOnly}
+          onChange={(e) => setPromoOnly(e.target.checked)}
+        />{" "}
+        Sedang diskon
+      </label>
       <label className="filter-check">
         <input
           type="checkbox"
@@ -1475,15 +1377,13 @@ function ProductDetailPage({
               <span>SKU {product.id}</span>
             </div>
             <div className="mt-7 rounded-2xl bg-[#F4F6FA] p-5">
-              <p className="font-heading text-3xl font-extrabold text-[#12285C]">
-                {formatPrice(product.price)}
-              </p>
+              <PriceTag product={product} big />
               <button
                 onClick={() => go("installment", product.id)}
                 className="mt-3 flex items-center gap-2 text-sm font-bold text-blue-700"
               >
                 <CreditCard size={17} /> Cicilan 0% mulai{" "}
-                {formatPrice(Math.ceil(product.price / 12))}
+                {formatPrice(Math.ceil(netPrice(product) / 12))}
                 /bulan <ChevronRight size={15} />
               </button>
             </div>
@@ -1584,7 +1484,7 @@ function ProductDetailPage({
                   <div key={tenor} className="rounded-xl border border-slate-200 p-4">
                     <span className="text-xs text-slate-500">{tenor} bulan</span>
                     <strong className="mt-1 block text-[#12285C]">
-                      {formatPrice(Math.ceil(product.price / tenor))}/bulan
+                      {formatPrice(Math.ceil(netPrice(product) / tenor))}/bulan
                     </strong>
                     <span className="mt-2 block text-xs font-bold text-emerald-600">Bunga 0%</span>
                   </div>
@@ -1641,7 +1541,7 @@ function InstallmentPage({ initialId }: { initialId: string }) {
   const shop = useStorefront();
   const initialProduct = products.find((p) => p.id === initialId) || products[0];
   const [productId, setProductId] = useState(initialProduct.id);
-  const [price, setPrice] = useState(initialProduct.price);
+  const [price, setPrice] = useState(netPrice(initialProduct));
   const [tenor, setTenor] = useState(12);
   const [method, setMethod] = useState("Cicilan 0%");
   const fee = method === "Cicilan 0%" ? 0 : 0.015;
@@ -1650,7 +1550,7 @@ function InstallmentPage({ initialId }: { initialId: string }) {
     const selected = products.find((p) => p.id === id);
     if (selected) {
       setProductId(id);
-      setPrice(selected.price);
+      setPrice(netPrice(selected));
     }
   };
   return (
@@ -1763,7 +1663,7 @@ function CartPage({
   changeQty: (id: string, qty: number) => void;
   remove: (id: string) => void;
 }) {
-  const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.qty, 0);
+  const subtotal = cart.reduce((sum, item) => sum + netPrice(item.product) * item.qty, 0);
   const live = useLiveStock();
   return (
     <main>
@@ -1799,7 +1699,9 @@ function CartPage({
                       >
                         {product.name}
                       </button>
-                      <p className="mt-2 font-bold text-[#12285C]">{formatPrice(product.price)}</p>
+                      <div className="mt-2">
+                        <PriceTag product={product} />
+                      </div>
                       <div className="mt-3 flex items-center justify-between">
                         <div className="flex items-center rounded-lg border border-slate-200">
                           <button
@@ -1941,7 +1843,7 @@ function CheckoutPage({
   );
   const [delivery, setDelivery] = useState<Order["delivery"]>("Kirim ke alamat");
   const [payment, setPayment] = useState("Transfer Bank");
-  const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.qty, 0);
+  const subtotal = cart.reduce((sum, item) => sum + netPrice(item.product) * item.qty, 0);
   const auto = nearestBranch(destCity, destProvince);
   const pickup = branches.find((b) => b.branch === pickupBranch) ?? auto;
   const ship = delivery === "Kirim ke alamat";
@@ -2383,7 +2285,8 @@ function MemberPage() {
   );
 }
 
-function PromoPage() {
+function PromoPage({ addToCart }: { addToCart: (product: Product) => void }) {
+  const shop = useStorefront();
   const [seconds, setSeconds] = useState(3 * 24 * 60 * 60 + 8 * 60 * 60 + 42 * 60);
   useEffect(() => {
     const timer = setInterval(() => setSeconds((s) => Math.max(0, s - 1)), 1000);
@@ -2395,6 +2298,14 @@ function PromoPage() {
     Math.floor((seconds % 3600) / 60),
     seconds % 60,
   ];
+  // produk yang benar-benar didiskon, potongan terbesar lebih dulu
+  const promoProducts = useMemo(
+    () =>
+      shop.all
+        .filter((p) => promoPct(p) > 0)
+        .sort((a, b) => promoPct(b) - promoPct(a) || b.sold - a.sold),
+    [shop],
+  );
   return (
     <main>
       <PageHero
@@ -2403,76 +2314,63 @@ function PromoPage() {
       />
       <section className="section">
         <div className="container">
-          <div className="rounded-[28px] bg-gradient-to-br from-[#12285C] to-[#2456A4] p-7 text-white sm:p-10">
-            <div className="grid items-center gap-8 lg:grid-cols-[1fr_auto]">
-              <div>
-                <span className="rounded-full bg-[#FF7A1A] px-3 py-1.5 text-xs font-bold">
-                  PROMO TERBATAS
-                </span>
-                <h2 className="mt-5 font-heading text-3xl font-bold">
-                  Promo Natal &amp; Tahun Baru
-                </h2>
-                <p className="mt-3 max-w-xl text-sm leading-6 text-white/65">
-                  Diskon hingga 25% tanpa minimum belanja, 1 - 31 Desember 2027. Berlaku untuk TV,
-                  audio, kulkas, mesin cuci, dan peralatan dapur pendukung perayaan.
-                </p>
-              </div>
-              <div>
-                <p className="mb-3 text-center text-xs font-bold text-white/50">Berakhir dalam</p>
-                <div className="flex gap-2">
-                  {time.map((v, i) => (
-                    <div
-                      key={i}
-                      className="min-w-16 rounded-xl bg-white/10 p-3 text-center backdrop-blur"
-                    >
-                      <strong className="block font-heading text-2xl">
-                        {String(v).padStart(2, "0")}
-                      </strong>
-                      <span className="text-[9px] text-white/50">
-                        {["HARI", "JAM", "MENIT", "DETIK"][i]}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+          <div className="grid gap-6 lg:grid-cols-[1.15fr_.85fr]">
+            <button
+              onClick={() =>
+                document.getElementById("produk-promo")?.scrollIntoView({ behavior: "smooth" })
+              }
+              className="group relative block aspect-[16/9] w-full overflow-hidden rounded-[24px] shadow-[0_20px_45px_rgba(18,40,92,.16)]"
+              aria-label="Lihat pilihan produk diskon"
+            >
+              <img
+                src={promoFlyer.image}
+                alt={promoFlyer.alt}
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+              />
+            </button>
+            <div className="rounded-[24px] bg-gradient-to-br from-[#12285C] to-[#2456A4] p-7 text-white sm:p-8">
+              <span className="rounded-full bg-[#FF7A1A] px-3 py-1.5 text-xs font-bold">
+                PROMO TERBATAS
+              </span>
+              <h2 className="mt-5 font-heading text-2xl font-bold">{PROMO.title}</h2>
+              <p className="mt-3 text-sm leading-6 text-white/70">
+                Diskon hingga 25% {PROMO.note.toLowerCase()}, {PROMO.period}. Potongan terbesar
+                untuk TV, audio, kulkas, mesin cuci, laptop, dan peralatan dapur.
+              </p>
+              <p className="mb-3 mt-6 text-xs font-bold text-white/50">Berakhir dalam</p>
+              <div className="flex gap-2">
+                {time.map((v, i) => (
+                  <div
+                    key={i}
+                    className="min-w-14 rounded-xl bg-white/10 p-3 text-center backdrop-blur"
+                  >
+                    <strong className="block font-heading text-xl">
+                      {String(v).padStart(2, "0")}
+                    </strong>
+                    <span className="text-[9px] text-white/50">
+                      {["HARI", "JAM", "MENIT", "DETIK"][i]}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
-          <SectionTitle
-            title="Promo aktif"
-            text="Syarat dan ketentuan berlaku untuk setiap program."
-          />
-          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {promoSlides
-              .concat([
-                { ...promoSlides[0], image: undefined, label: "Ambil di Toko Gratis" },
-                { ...promoSlides[1], label: "Trade-in" },
-              ])
-              .map((promo, i) => (
-                <article key={i} className="overflow-hidden rounded-2xl border border-slate-200">
-                  {promo.image ? (
-                    <img
-                      src={promo.image}
-                      alt={promo.alt ?? promo.title}
-                      className="h-36 w-full object-cover"
-                    />
-                  ) : (
-                    <div className={`h-36 bg-gradient-to-br ${promo.gradient} p-5 text-white`}>
-                      <span className="text-xs font-bold text-white/60">{promo.eyebrow}</span>
-                      <h2 className="mt-2 font-heading text-xl font-bold">{promo.label}</h2>
-                    </div>
-                  )}
-                  <div className="p-5">
-                    <h3 className="font-heading font-bold text-[#12285C]">{promo.title}</h3>
-                    <p className="mt-2 text-sm leading-6 text-slate-500">{promo.text}</p>
-                    <button
-                      onClick={() => go("catalog")}
-                      className="mt-4 flex items-center gap-1 text-sm font-bold text-[#FF7A1A]"
-                    >
-                      Lihat produk <ArrowRight size={15} />
-                    </button>
-                  </div>
-                </article>
-              ))}
+          <div id="produk-promo" className="scroll-mt-24">
+            <SectionTitle
+              eyebrow="PILIHAN PRODUK DISKON"
+              title={`${promoProducts.length} produk sedang diskon`}
+              text="Harga di bawah ini sudah dipotong. Harga normal dicoret agar jelas berapa hematnya."
+            />
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {promoProducts.map((product) => (
+              <ProductCard key={product.id} product={product} addToCart={addToCart} />
+            ))}
+          </div>
+          <div className="mt-8 text-center">
+            <Button onClick={() => go("catalog")} variant="outline">
+              Lihat Semua Produk <ArrowRight size={16} />
+            </Button>
           </div>
         </div>
       </section>
@@ -5657,10 +5555,10 @@ export default function App() {
         productId: product.id,
         name: product.name,
         brand: product.brand,
-        price: product.price,
+        price: netPrice(product),
         qty,
       })),
-      total: cart.reduce((sum, i) => sum + i.product.price * i.qty, 0),
+      total: cart.reduce((sum, i) => sum + netPrice(i.product) * i.qty, 0),
       status: "Diproses",
     };
     setOrders((current) => [order, ...current]);
@@ -5769,7 +5667,7 @@ export default function App() {
     ),
     branches: <BranchesPage />,
     member: <MemberPage />,
-    promo: <PromoPage />,
+    promo: <PromoPage addToCart={addToCart} />,
     about: <AboutPage />,
     career: <CareerPage notify={notify} />,
     contact: <ContactPage notify={notify} />,

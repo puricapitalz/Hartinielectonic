@@ -97,6 +97,40 @@ export function tierFor(total: number): string {
   return t;
 }
 /** Sapaan untuk dokumen resmi: pelanggan perorangan disapa Bapak/Ibu. */
+// ---------- Promo Natal & Tahun Baru 2027 ----------
+export const PROMO = {
+  title: "Promo Natal & Tahun Baru",
+  period: "1 - 31 Desember 2027",
+  note: "Tanpa minimum belanja",
+};
+
+/** Kategori yang masuk kampanye perayaan (sesuai flyer landing page). */
+const PROMO_CATEGORIES = [
+  "Display Panel",
+  "Home Audio",
+  "Refrigerator & Freezer",
+  "Washer & Dryers",
+  "Kitchen Appliances",
+  "Home Appliances",
+  "Computer",
+];
+
+/**
+ * Potongan promo per produk. Ini keputusan dagang, bukan isi database:
+ * barang kampanye yang stoknya menumpuk (OVERSTOCK di sheet Stok Inventory)
+ * dipotong 25% agar cepat berputar, produk kampanye lainnya 15%.
+ */
+export function promoPct(p: Product) {
+  if (!PROMO_CATEGORIES.includes(p.category)) return 0;
+  return p.stockStatus === "OVERSTOCK" ? 0.25 : 0.15;
+}
+
+/** Harga yang benar-benar dibayar pelanggan (dibulatkan ke ribuan terdekat). */
+export function netPrice(p: Product) {
+  const pct = promoPct(p);
+  return pct ? Math.round((p.price * (1 - pct)) / 1000) * 1000 : p.price;
+}
+
 export const customerLabel = (name: string, type?: string) =>
   type === "Perorangan" ? `Bapak/Ibu ${name}` : name;
 
