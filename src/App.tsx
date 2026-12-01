@@ -66,6 +66,15 @@ import {
 } from "./data";
 import AdminExecutive from "./AdminExecutive";
 import AdminPlan from "./AdminPlan";
+import {
+  ReportBarangMati,
+  ReportBeliUlang,
+  ReportEvaluasiKasir,
+  ReportGudang,
+  ReportKpiToko,
+  ReportTutupKas,
+} from "./AdminReports";
+import { useOps } from "./ops";
 import { usePlan } from "./plan";
 import { AdminCustomers, AdminInvoices, AdminProducts, AdminRecon, AdminStock } from "./AdminExtra";
 import { RESALEABLE_REASONS, StockContext, useLiveStock, useStockMap } from "./stock";
@@ -5214,13 +5223,15 @@ function AdminFinance({ report }: { report: Report | null }) {
   );
 }
 
-type AdminRole = "direktur" | "kacab" | "staff";
+type AdminRole = "direktur" | "kacab" | "staff" | "kasir" | "gudang";
 type AdminSession = { role: AdminRole; branch?: string };
 
 const ROLE_LABEL: Record<AdminRole, string> = {
   direktur: "Direktur",
   kacab: "Kepala Cabang",
   staff: "Staff Cabang",
+  kasir: "Kasir",
+  gudang: "Staf Gudang",
 };
 /** Tab yang boleh dibuka tiap peran. */
 const ROLE_TABS: Record<AdminRole, string[]> = {
@@ -5236,6 +5247,12 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Faktur",
     "Laporan Keuangan",
     "Rencana vs Realisasi",
+    "Barang Mati",
+    "KPI Toko",
+    "Evaluasi Kasir",
+    "Beli Ulang",
+    "Gudang & Rak",
+    "Tutup Kas",
     "Rekonsiliasi",
   ],
   kacab: [
@@ -5249,22 +5266,32 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Pelanggan",
     "Faktur",
     "Laporan Keuangan",
+    "Evaluasi Kasir",
+    "Beli Ulang",
+    "Gudang & Rak",
+    "Tutup Kas",
   ],
   staff: ["Data Penjualan", "Retur", "Review Barang", "Stok"],
+  kasir: ["Tutup Kas"],
+  gudang: ["Gudang & Rak", "Stok"],
 };
 
 /**
- * Kode akses demo: admin123 (Direktur), KACAB+NAMACABANG (Kepala Cabang),
- * STAFF+NAMACABANG (Staff). Contoh: KACABSIDOARJO, STAFFSIDOARJO.
+ * Kode akses demo: admin123 (Direktur), lalu KACAB / STAFF / KASIR / GUDANG
+ * + NAMACABANG. Contoh: KACABSIDOARJO, STAFFSIDOARJO, KASIRSIDOARJO,
+ * GUDANGSIDOARJO.
  * Hanya untuk prototipe: kode tertulis di kode sumber, ganti dengan login server.
  */
 function resolveAdmin(code: string): AdminSession | null {
   const c = code.trim().toUpperCase().replace(/\s+/g, "");
   if (code.trim() === ADMIN_PIN) return { role: "direktur" };
-  const m = c.match(/^(KACAB|STAFF)(.+)$/);
+  const m = c.match(/^(KACAB|STAFF|KASIR|GUDANG)(.+)$/);
   if (!m) return null;
   const b = branches.find((x) => x.branch.toUpperCase().replace(/\s+/g, "") === m[2]);
-  return b ? { role: m[1] === "KACAB" ? "kacab" : "staff", branch: b.branch } : null;
+  const role = { KACAB: "kacab", STAFF: "staff", KASIR: "kasir", GUDANG: "gudang" }[
+    m[1]
+  ] as AdminRole;
+  return b ? { role, branch: b.branch } : null;
 }
 function readAdminSession(): AdminSession | null {
   try {
@@ -5348,6 +5375,7 @@ function AdminPage({
   const [notice, setNotice] = useState("");
   const { db: fullDb, error: dbError } = useSalesDb();
   const plan = usePlan();
+  const ops = useOps();
   const branch = session?.branch;
   // Kepala cabang & staff hanya menerima data cabangnya sendiri.
   const db = useMemo(() => (fullDb && branch ? scopeDb(fullDb, branch) : fullDb), [fullDb, branch]);
@@ -5450,6 +5478,12 @@ function AdminPage({
                 plan={plan}
               />
             ))}
+          {active === "Tutup Kas" && <ReportTutupKas ops={ops} branch={branch} />}
+          {active === "Gudang & Rak" && <ReportGudang ops={ops} db={db} branch={branch} />}
+          {active === "Evaluasi Kasir" && <ReportEvaluasiKasir ops={ops} branch={branch} />}
+          {active === "Beli Ulang" && <ReportBeliUlang ops={ops} db={db} branch={branch} />}
+          {active === "Barang Mati" && <ReportBarangMati ops={ops} db={db} />}
+          {active === "KPI Toko" && <ReportKpiToko ops={ops} db={db} report={report} plan={plan} />}
           {active === "Rencana vs Realisasi" &&
             (!db || !report ? loading : <AdminPlan db={db} report={report} plan={plan} />)}
           {active === "Data Penjualan" && (
