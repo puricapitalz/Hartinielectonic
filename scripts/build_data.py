@@ -326,6 +326,29 @@ def align_v3(v3_path, rows, skus, products, opex, returns, params, cust_name, cu
     params["ppnRate"] = 0.12
     params["dppFactor"] = 11 / 12
 
+    # 4b) tier member & aturan poin mengikuti database sistem (Platinum turun ke 100 juta)
+    ya = lambda v: str(v).strip().lower().startswith("ya")
+    params["tiers"] = [
+        {
+            "name": t["tier"],
+            "min": num(t["total_belanja_min"]),
+            "max": num(t["total_belanja_kurang_dari"]) if t["total_belanja_kurang_dari"] else None,
+            "voucher": num(t["voucher_ulang_tahun_rp"]),
+            "promo": ya(t["promo_eksklusif_member"]),
+            "prioritas": ya(t["prioritas_layanan"]),
+            "manager": ya(t["dedicated_account_manager"]),
+            "eksklusif": ya(t["penawaran_produk_eksklusif"]),
+            "eksklusifLabel": str(t["penawaran_produk_eksklusif"]),
+        }
+        for t in sheet(wb, "ref_tier_member")
+    ]
+    aturan = {r["kode"]: num(r["nilai"], 4) for r in sheet(wb, "ref_aturan_poin")}
+    params["rpPerPoint"] = aturan.get("POIN_PER", params["rpPerPoint"])
+    params["pointValue"] = aturan.get("NILAI_POIN", 10)
+    params["minRedeem"] = aturan.get("MIN_TUKAR", 5000)
+    params["maxRedeemPct"] = aturan.get("MAKS_TUKAR_PERSEN", 0.1)
+    params["voucherDays"] = aturan.get("VOUCHER_BERLAKU_HARI", 30)
+
     # 5) faktur dibangun ulang dari database sistem
     invoices = []
     for no, h_inv in headers.items():
@@ -372,11 +395,15 @@ def align_v3(v3_path, rows, skus, products, opex, returns, params, cust_name, cu
             continue
         bulan = pd.Timestamp(h_inv["tanggal"]).month
         cab = branch_of.get(h_inv["kode_cabang"], h_inv["kode_cabang"])
+        key = (bulan, cab)
         for d in lines_h:
             if d["jenis_baris"] == "Barang":
                 continue
-            key = (bulan, cab)
             svc[key] = svc.get(key, 0) + num(d["subtotal"])
+        # v5: potongan poin & voucher pindah dari baris detail ke kepala faktur
+        svc[key] = svc.get(key, 0) - num(h_inv.get("potongan_poin")) - num(
+            h_inv.get("potongan_voucher")
+        )
     services.clear()
     services.extend([b, c, round(v)] for (b, c), v in sorted(svc.items()))
 

@@ -54,7 +54,19 @@ export type Branch = {
   warehouseCapacity: number;
 };
 
-export type Tier = { name: string; min: number };
+export type Tier = {
+  name: string;
+  min: number;
+  /** batas atas tier (null untuk tier tertinggi) */
+  max?: number | null;
+  /** nilai voucher ulang tahun (rupiah), 0 berarti tidak dapat */
+  voucher?: number;
+  promo?: boolean;
+  prioritas?: boolean;
+  manager?: boolean;
+  eksklusif?: boolean;
+  eksklusifLabel?: string;
+};
 export type Tariff = { code: string; name: string; fee: number; sla: string };
 
 export const categories = [
@@ -79,6 +91,11 @@ export const branches: Branch[] = catalog.branches as Branch[];
 export const params = catalog.params as {
   ppn: number;
   rpPerPoint: number;
+  /** nilai tukar 1 poin (rupiah) */
+  pointValue?: number;
+  minRedeem?: number;
+  maxRedeemPct?: number;
+  voucherDays?: number;
   tiers: Tier[];
   /** bulan: lead time supplier, target stok cover, batas overstock */
   leadTime: number;

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
 import {
   AirVent,
   ArrowRight,
@@ -18,6 +25,9 @@ import {
   Drill,
   Heart,
   Headphones,
+  Gem,
+  Gift,
+  CheckCircle2,
   Laptop,
   MapPin,
   Menu,
@@ -61,6 +71,7 @@ import {
   provinces,
   quoteShipping,
   tariffs,
+  type Tier,
   tierFor,
   type Product,
 } from "./data";
@@ -212,6 +223,7 @@ function Button({
   className = "",
   type = "button",
   disabled = false,
+  style,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -219,6 +231,7 @@ function Button({
   className?: string;
   type?: "button" | "submit";
   disabled?: boolean;
+  style?: CSSProperties;
 }) {
   const styles = {
     primary: "bg-[#FF7A1A] text-white hover:bg-[#e9650c] shadow-[0_8px_22px_rgba(255,122,26,.2)]",
@@ -231,6 +244,7 @@ function Button({
       type={type}
       onClick={onClick}
       disabled={disabled}
+      style={style}
       className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`}
     >
       {children}
@@ -2188,110 +2202,241 @@ function BranchesPage() {
   );
 }
 
+/** Lencana tingkat member: lingkaran berlapis dengan bintang di tengah. */
+function TierMedal({ tone }: { tone: 0 | 1 | 2 | 3 }) {
+  const ring = [
+    ["#E8B27A", "#B06B2C", "#8A4E1B"],
+    ["#E6EBF2", "#A9B4C4", "#7D8798"],
+    ["#FBD66A", "#E3A712", "#B37D06"],
+    ["#DCE6F5", "#9FB3D4", "#6F84A8"],
+  ][tone];
+  return (
+    <span
+      className="grid size-14 shrink-0 place-items-center rounded-full shadow-[0_6px_14px_rgba(15,27,51,.18)] sm:size-16"
+      style={{
+        background: `radial-gradient(circle at 32% 28%, ${ring[0]}, ${ring[1]} 62%, ${ring[2]})`,
+      }}
+      aria-hidden="true"
+    >
+      <span
+        className="grid size-10 place-items-center rounded-full sm:size-11"
+        style={{ background: `radial-gradient(circle at 34% 30%, ${ring[1]}, ${ring[2]})` }}
+      >
+        <Star size={20} className="fill-white/95 text-white/95" />
+      </span>
+    </span>
+  );
+}
+
+/** Kado di kartu ajakan daftar. */
+function GiftArt() {
+  return (
+    <svg
+      viewBox="0 0 220 180"
+      className="pointer-events-none absolute -bottom-4 -right-5 h-32 w-auto opacity-95 sm:h-40"
+      role="img"
+      aria-label="Kado member"
+    >
+      {[
+        [16, 30, 7, "#F6B51E"],
+        [200, 52, 5, "#F6B51E"],
+        [30, 150, 6, "#1E3A8A"],
+        [196, 140, 6, "#1E3A8A"],
+        [48, 16, 5, "#F6B51E"],
+      ].map(([cx, cy, r, f], i) => (
+        <circle
+          key={i}
+          cx={cx as number}
+          cy={cy as number}
+          r={r as number}
+          fill={f as string}
+          opacity=".65"
+        />
+      ))}
+      <rect x="44" y="74" width="132" height="86" rx="8" fill="#16306E" />
+      <rect x="44" y="74" width="132" height="22" rx="6" fill="#1E3F8C" />
+      <rect x="98" y="74" width="24" height="86" fill="#F6B51E" />
+      <rect x="36" y="58" width="148" height="26" rx="8" fill="#1E3F8C" />
+      <rect x="98" y="58" width="24" height="26" fill="#F6B51E" />
+      <path d="M110 58c-18 0-30-8-30-19s16-13 22-5 8 24 8 24z" fill="#F6B51E" />
+      <path d="M110 58c18 0 30-8 30-19s-16-13-22-5-8 24-8 24z" fill="#FFCE5A" />
+      <circle cx="110" cy="40" r="7" fill="#F6B51E" />
+    </svg>
+  );
+}
+
 function MemberPage() {
   const me = useCustomer();
-  const benefit = [
-    "Promo member",
-    "Voucher ulang tahun",
-    "Prioritas layanan",
-    "Account manager khusus",
-  ];
-  const tiers = params.tiers.map((t, i) => [
-    t.name,
+  const tiers = params.tiers;
+  const manfaat = (t: Tier) =>
+    [
+      `1 poin setiap transaksi ${formatPrice(params.rpPerPoint)}`,
+      t.promo && "Promo Eksklusif Member",
+      t.voucher ? "Voucher Ulang Tahun" : null,
+      t.prioritas && "Prioritas Layanan Pelanggan",
+      t.manager && "Dedicated Account Manager",
+      t.eksklusif &&
+        (t.eksklusifLabel?.toLowerCase().includes("premium")
+          ? "Penawaran Premium Eksklusif"
+          : "Penawaran Produk Eksklusif"),
+    ].filter(Boolean) as string[];
+  const batas = (t: Tier) =>
     t.min === 0
-      ? `Total belanja di bawah ${formatPrice(params.tiers[1].min)}`
-      : `Total belanja mulai ${formatPrice(t.min)}`,
-    `1 poin tiap ${formatPrice(params.rpPerPoint)}`,
-    benefit[i],
-  ]);
+      ? `< ${formatPrice(t.max ?? 0)}`
+      : t.max
+        ? `${formatPrice(t.min)} – < ${formatPrice(t.max)}`
+        : `≥ ${formatPrice(t.min)}`;
+  const banding: Array<[typeof Gift, string, (t: Tier) => boolean]> = [
+    [Gift, "Voucher Ulang Tahun", (t) => !!t.voucher],
+    [Star, "Promo Eksklusif Member", (t) => !!t.promo],
+    [Headphones, "Prioritas Layanan Pelanggan", (t) => !!t.prioritas],
+    [UserRound, "Dedicated Account Manager", (t) => !!t.manager],
+    [Gem, "Penawaran Produk Eksklusif", (t) => !!t.eksklusif],
+  ];
   return (
-    <main>
-      <PageHero
-        title="Program Member HARTINI"
-        text="Makin sering berbelanja, makin banyak manfaat untuk keluarga Anda."
-      />
+    <main className="bg-gradient-to-b from-[#EAF1FC] via-[#F4F8FD] to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
       <section className="section">
         <div className="container">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {tiers.map(([tier, min, point, benefit], i) => (
-              <div
-                key={tier}
-                className={`rounded-[22px] p-6 ${i === 3 ? "bg-[#12285C] text-white shadow-xl" : "border border-slate-200"}`}
-              >
-                <span
-                  className={`grid size-11 place-items-center rounded-full ${["bg-amber-100 text-amber-800", "bg-slate-200 text-slate-600", "bg-yellow-100 text-yellow-700", "bg-white/10 text-orange-300"][i]}`}
+          <header className="text-center">
+            <h1 className="font-heading text-3xl font-extrabold text-[#12285C] sm:text-[40px]">
+              Program Member HARTINI
+            </h1>
+            <p className="mx-auto mt-3 max-w-2xl text-sm text-slate-600 sm:text-base">
+              Nikmati berbagai keuntungan eksklusif dengan menjadi member HARTINI!
+            </p>
+            <span className="mx-auto mt-4 block h-1 w-28 rounded-full bg-[#F6B51E]" />
+          </header>
+
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+            {tiers.map((t, i) => {
+              const premium = i === tiers.length - 1;
+              return (
+                <article
+                  key={t.name}
+                  className={`relative rounded-[22px] p-6 ${
+                    premium
+                      ? "bg-[#12285C] text-white shadow-[0_18px_40px_rgba(18,40,92,.28)] ring-2 ring-[#F6B51E]"
+                      : "border border-slate-200 bg-white shadow-[0_10px_30px_rgba(18,40,92,.07)] dark:border-slate-700"
+                  }`}
                 >
-                  <Star size={20} fill="currentColor" />
-                </span>
-                <h2
-                  className={`mt-5 font-heading text-xl font-bold ${i === 3 ? "text-white" : "text-[#12285C]"}`}
-                >
-                  {tier}
-                </h2>
-                <p className={`mt-1 text-xs ${i === 3 ? "text-white/55" : "text-slate-500"}`}>
-                  {min}
-                </p>
-                <div className="mt-5 space-y-3 text-sm">
-                  <p className="flex gap-2">
-                    <Check size={16} className="text-emerald-500" /> {point}
-                  </p>
-                  <p className="flex gap-2">
-                    <Check size={16} className="text-emerald-500" /> {benefit}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-10 grid gap-6 lg:grid-cols-[1fr_.75fr]">
-            <div className="overflow-hidden rounded-2xl border border-slate-200">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-[#12285C] text-white">
-                  <tr>
-                    <th className="p-4">Manfaat</th>
-                    {tiers.map((t) => (
-                      <th key={t[0]} className="p-4">
-                        {t[0]}
-                      </th>
+                  {premium && (
+                    <span className="absolute -top-3 right-4 flex items-center gap-1.5 rounded-lg bg-[#12285C] px-3 py-1.5 text-[11px] font-extrabold text-[#F6B51E] ring-2 ring-[#F6B51E]">
+                      <Star size={12} className="fill-[#F6B51E]" /> Member Premium
+                    </span>
+                  )}
+                  <div className="flex items-center gap-4">
+                    <TierMedal tone={i as 0 | 1 | 2 | 3} />
+                    <div className="min-w-0">
+                      <h2
+                        className={`font-heading text-2xl font-extrabold ${premium ? "text-white" : "text-[#12285C]"}`}
+                      >
+                        {t.name}
+                      </h2>
+                      <p
+                        className={`mt-0.5 text-[11px] ${premium ? "text-white/60" : "text-slate-500"}`}
+                      >
+                        Total Belanja Kumulatif
+                      </p>
+                      <p
+                        className={`mt-1 text-sm font-extrabold ${premium ? "text-white" : "text-[#12285C]"}`}
+                      >
+                        {batas(t)}
+                      </p>
+                    </div>
+                  </div>
+                  <hr className={`my-5 ${premium ? "border-white/15" : "border-slate-200"}`} />
+                  <ul className="space-y-3">
+                    {manfaat(t).map((m) => (
+                      <li key={m} className="flex gap-2.5 text-sm">
+                        <CheckCircle2
+                          size={17}
+                          className={`mt-0.5 shrink-0 ${premium ? "text-[#F6B51E]" : "text-[#2a78d6]"}`}
+                        />
+                        <span className={premium ? "text-white/90" : "text-slate-700"}>{m}</span>
+                      </li>
                     ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {[
-                    ["Poin belanja", "1 poin / Rp10.000", "sama", "sama", "sama"],
-                    ["Voucher ulang tahun", "—", "✓", "✓", "✓"],
-                    ["Prioritas servis", "—", "—", "✓", "✓"],
-                    ["Account manager", "—", "—", "—", "✓"],
-                  ].map((row) => (
-                    <tr key={row[0]} className="border-b border-slate-100">
-                      <td className="p-4 font-semibold">{row[0]}</td>
-                      {row.slice(1).map((v, i) => (
-                        <td key={i} className="p-4 text-center text-slate-500">
-                          {v}
-                        </td>
+                  </ul>
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="mt-8 grid gap-6 lg:grid-cols-[1.35fr_.65fr]">
+            <div className="overflow-hidden rounded-[20px] border border-slate-200 bg-white shadow-[0_10px_30px_rgba(18,40,92,.07)] dark:border-slate-700">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="bg-[#12285C] text-white">
+                    <tr>
+                      <th className="px-5 py-3.5 font-bold">Manfaat</th>
+                      {tiers.map((t) => (
+                        <th key={t.name} className="px-5 py-3.5 text-center font-bold">
+                          {t.name}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {banding.map(([Icon, label, punya]) => (
+                      <tr key={label} className="border-b border-slate-100 last:border-0">
+                        <td className="px-5 py-3">
+                          <span className="flex items-center gap-2.5 font-semibold text-slate-700">
+                            <Icon size={17} className="shrink-0 text-[#2a78d6]" />
+                            {label}
+                          </span>
+                        </td>
+                        {tiers.map((t) => (
+                          <td key={t.name} className="px-5 py-3 text-center">
+                            {punya(t) ? (
+                              <CheckCircle2
+                                size={19}
+                                className="mx-auto fill-emerald-500 text-white"
+                                aria-label="tersedia"
+                              />
+                            ) : (
+                              <span className="text-slate-300" aria-label="tidak tersedia">
+                                —
+                              </span>
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="rounded-2xl bg-[#F4F6FA] p-6">
-              <h2 className="font-heading text-xl font-bold text-[#12285C]">
-                {me ? `Halo, ${me.name.split(" ")[0]}` : "Daftar Member Gratis"}
-              </h2>
-              <p className="mt-2 text-sm text-slate-500">
-                {me
-                  ? "Lihat tingkat member, total belanja, dan poin Anda di halaman akun."
-                  : "Daftar cukup dengan akun Google. Member baru mulai dari Bronze dan naik otomatis sesuai total belanja."}
-              </p>
-              <Button onClick={() => go("account")} className="mt-5 w-full">
-                {me ? "Buka Akun Saya" : "Daftar / Masuk dengan Google"}
-              </Button>
-              <p className="mt-4 text-[11px] leading-5 text-slate-500">
-                Aturan tingkat dan poin sama dengan database pelanggan 2027: 3.808 pelanggan terdiri
-                dari 927 Bronze, 1.379 Silver, 1.032 Gold, dan 470 Platinum.
-              </p>
+
+            <div className="relative overflow-hidden rounded-[20px] bg-[#EAF1FC] p-6 dark:bg-slate-800 sm:p-7">
+              <GiftArt />
+              <div className="relative">
+                <h2 className="max-w-[78%] font-heading text-lg font-extrabold leading-6 text-[#12285C] sm:text-xl sm:leading-7">
+                  {me
+                    ? `Halo, ${me.name.split(" ")[0]}!`
+                    : "Daftar Sekarang Menjadi Member HARTINI!"}
+                </h2>
+                <p className="mt-3 max-w-[62%] text-[13px] leading-6 text-slate-600">
+                  {me
+                    ? "Lihat tingkat member, total belanja, dan poin Anda di halaman akun."
+                    : "Dapatkan berbagai keuntungan menarik dan nikmati pengalaman belanja yang lebih istimewa."}
+                </p>
+                <Button
+                  onClick={() => go("account")}
+                  className="mt-6"
+                  style={{ background: "#F6B51E", color: "#12285C" }}
+                >
+                  {me ? "Buka Akun Saya" : "Daftar Member Gratis"} <ArrowRight size={16} />
+                </Button>
+              </div>
             </div>
           </div>
+
+          <p className="mt-6 text-center text-[11px] leading-5 text-slate-500">
+            Tingkat naik otomatis begitu total belanja kumulatif melewati ambangnya, dan setiap
+            perpindahan tingkat tercatat tanggalnya. Poin ditukar minimal{" "}
+            {(params.minRedeem ?? 5000).toLocaleString("id-ID")} poin, maksimal{" "}
+            {Math.round((params.maxRedeemPct ?? 0.1) * 100)}% dari nilai nota, dengan nilai tukar Rp
+            {params.pointValue ?? 10} per poin.
+          </p>
         </div>
       </section>
     </main>
