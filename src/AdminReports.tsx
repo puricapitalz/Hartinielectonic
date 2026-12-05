@@ -142,10 +142,22 @@ function Select({
 const Loading = () => <p className="text-sm text-slate-500">Memuat data operasional…</p>;
 
 // ================= FL-1 Tutup Kas =================
-export function ReportTutupKas({ ops, branch }: { ops: Ops | null; branch?: string }) {
+export function ReportTutupKas({
+  ops,
+  branch,
+  kasirId,
+}: {
+  ops: Ops | null;
+  branch?: string;
+  /** bila diisi, laporan dikunci ke kasir ini dan pilihan kasir dihilangkan */
+  kasirId?: string;
+}) {
   const rows = useMemo(
-    () => (ops ? ops.cashiers.filter((r) => !branch || r[1] === branch) : []),
-    [ops, branch],
+    () =>
+      ops
+        ? ops.cashiers.filter((r) => (!branch || r[1] === branch) && (!kasirId || r[2] === kasirId))
+        : [],
+    [ops, branch, kasirId],
   );
   const dates = useMemo(() => [...new Set(rows.map((r) => r[0]))].sort((a, b) => b - a), [rows]);
   const [date, setDate] = useState(0);
@@ -165,6 +177,12 @@ export function ReportTutupKas({ ops, branch }: { ops: Ops | null; branch?: stri
         judul="Tutup Kas Harian"
         keputusan="Uang yang ada di laci cocok dengan penjualan? Kurang berarti harus ditelusuri sebelum pulang."
       />
+      {kasirId && (
+        <p className="rounded-xl bg-[#F4F6FA] p-3 text-[11px] leading-5 text-slate-600">
+          Anda masuk dengan kode kasir pribadi, jadi laporan ini hanya memuat penutupan kas Anda
+          sendiri. Kasir lain tidak bisa dilihat dari akun ini.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Select
           label="Tanggal"
@@ -172,12 +190,21 @@ export function ReportTutupKas({ ops, branch }: { ops: Ops | null; branch?: stri
           onChange={(v) => setDate(Number(v))}
           options={dates.slice(0, 120).map((d) => [String(d), dateLabel(d)])}
         />
-        <Select
-          label="Kasir"
-          value={pilihan[2]}
-          onChange={setKasir}
-          options={hari.map((r) => [r[2], `${ops.staff[r[2]]?.[0] ?? r[2]} (${r[1]})`])}
-        />
+        {kasirId ? (
+          <div className="text-xs font-semibold text-slate-500">
+            Kasir
+            <p className="mt-1 flex min-h-10 items-center rounded-xl bg-[#F4F6FA] px-3 text-sm font-bold text-[#12285C]">
+              {c.kasir} · {pilihan[1]}
+            </p>
+          </div>
+        ) : (
+          <Select
+            label="Kasir"
+            value={pilihan[2]}
+            onChange={setKasir}
+            options={hari.map((r) => [r[2], `${ops.staff[r[2]]?.[0] ?? r[2]} (${r[1]})`])}
+          />
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

@@ -132,6 +132,21 @@ def main(db_path):
         gaji[b] = gaji.get(b, 0) + n(r["total_biaya_perusahaan"])
     orang = [[b, jml.get(b, 0), gaji.get(b, 0)] for b in sorted(jml)]
 
+    # ---------- kode login kasir: KASIR + KOTA + nomor urut ----------
+    # Tiap kasir punya kodenya sendiri supaya laporan tutup kas bisa dikunci ke
+    # akun yang login (Revisi 1: kasir hanya melihat datanya sendiri).
+    per_cabang = {}
+    for pid, (nm, cab, _) in sorted(staff.items()):
+        per_cabang.setdefault(cab, []).append((pid, nm))
+    kasir_codes = []
+    for cab in sorted(per_cabang):
+        kota = "".join(ch for ch in cab.upper() if ch.isalnum())
+        for i, (pid, nm) in enumerate(per_cabang[cab], start=1):
+            kasir_codes.append({"code": f"KASIR{kota}{i}", "id": pid, "nama": nm, "cabang": cab})
+    gen = ROOT / "src" / "generated"
+    gen.mkdir(parents=True, exist_ok=True)
+    (gen / "cashiers.json").write_text(json.dumps(kasir_codes, ensure_ascii=False, separators=(",", ":")))
+
     ops = {
         "staff": staff,
         "cashiers": cashiers,
@@ -148,6 +163,7 @@ def main(db_path):
     print(f"  penutupan kas {len(cashiers)} hari-kasir, {len(staff)} kasir")
     print(f"  saldo stok {len(stock)} baris cabang x model")
     print(f"  opname {len(opname)} cabang, NPS {len(nps)}, keluhan {len(keluhan)}, pegawai {len(orang)}")
+    print(f"  kode login kasir {len(kasir_codes)} (contoh: {kasir_codes[0]['code']} = {kasir_codes[0]['nama']})")
 
 
 if __name__ == "__main__":

@@ -75,6 +75,7 @@ import {
   ReportTutupKas,
 } from "./AdminReports";
 import { useOps } from "./ops";
+import cashierCodes from "./generated/cashiers.json";
 import { usePlan } from "./plan";
 import { AdminCustomers, AdminInvoices, AdminProducts, AdminRecon, AdminStock } from "./AdminExtra";
 import { RESALEABLE_REASONS, StockContext, useLiveStock, useStockMap } from "./stock";
@@ -5224,7 +5225,14 @@ function AdminFinance({ report }: { report: Report | null }) {
 }
 
 type AdminRole = "direktur" | "kacab" | "staff" | "kasir" | "gudang";
-type AdminSession = { role: AdminRole; branch?: string };
+type AdminSession = {
+  role: AdminRole;
+  branch?: string;
+  /** peran kasir: id pegawai yang login, laporan dikunci ke orang ini */
+  kasirId?: string;
+  /** nama yang ditampilkan di kepala dasbor */
+  nama?: string;
+};
 
 const ROLE_LABEL: Record<AdminRole, string> = {
   direktur: "Direktur",
@@ -5277,20 +5285,23 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
 };
 
 /**
- * Kode akses demo: admin123 (Direktur), lalu KACAB / STAFF / KASIR / GUDANG
- * + NAMACABANG. Contoh: KACABSIDOARJO, STAFFSIDOARJO, KASIRSIDOARJO,
- * GUDANGSIDOARJO.
+ * Kode akses demo: admin123 (Direktur), lalu KACAB / STAFF / GUDANG +
+ * NAMACABANG (contoh KACABSIDOARJO). Kasir memakai kode pribadi
+ * KASIR + KOTA + nomor urut, misal KASIRSIDOARJO1, dari src/generated/cashiers.json,
+ * supaya tutup kas terkunci ke kasir yang login (Revisi 1).
  * Hanya untuk prototipe: kode tertulis di kode sumber, ganti dengan login server.
  */
 function resolveAdmin(code: string): AdminSession | null {
   const c = code.trim().toUpperCase().replace(/\s+/g, "");
   if (code.trim() === ADMIN_PIN) return { role: "direktur" };
-  const m = c.match(/^(KACAB|STAFF|KASIR|GUDANG)(.+)$/);
+  const kasir = (
+    cashierCodes as Array<{ code: string; id: string; nama: string; cabang: string }>
+  ).find((k) => k.code === c);
+  if (kasir) return { role: "kasir", branch: kasir.cabang, kasirId: kasir.id, nama: kasir.nama };
+  const m = c.match(/^(KACAB|STAFF|GUDANG)(.+)$/);
   if (!m) return null;
   const b = branches.find((x) => x.branch.toUpperCase().replace(/\s+/g, "") === m[2]);
-  const role = { KACAB: "kacab", STAFF: "staff", KASIR: "kasir", GUDANG: "gudang" }[
-    m[1]
-  ] as AdminRole;
+  const role = { KACAB: "kacab", STAFF: "staff", GUDANG: "gudang" }[m[1]] as AdminRole;
   return b ? { role, branch: b.branch } : null;
 }
 function readAdminSession(): AdminSession | null {
@@ -5442,6 +5453,7 @@ function AdminPage({
             <div className="flex items-center gap-3">
               <span className="rounded-full bg-[#F4F6FA] px-3 py-1.5 text-xs font-bold text-[#12285C]">
                 {ROLE_LABEL[session.role]}
+                {session.nama ? ` · ${session.nama}` : ""}
                 {branch ? ` · ${branch}` : ""}
               </span>
               <Button
@@ -5478,7 +5490,9 @@ function AdminPage({
                 plan={plan}
               />
             ))}
-          {active === "Tutup Kas" && <ReportTutupKas ops={ops} branch={branch} />}
+          {active === "Tutup Kas" && (
+            <ReportTutupKas ops={ops} branch={branch} kasirId={session.kasirId} />
+          )}
           {active === "Gudang & Rak" && <ReportGudang ops={ops} db={db} branch={branch} />}
           {active === "Evaluasi Kasir" && <ReportEvaluasiKasir ops={ops} branch={branch} />}
           {active === "Beli Ulang" && <ReportBeliUlang ops={ops} db={db} branch={branch} />}
