@@ -176,7 +176,7 @@ const navItems: Array<[string, Page]> = [
 /** Satu flyer landing page: periode Natal & Tahun Baru 1-31 Desember 2027. */
 const promoFlyer = {
   title: "Diskon up to 25%, tanpa minimum belanja.",
-  text: "Berlaku 1-31 Desember 2027 untuk TV, laptop, mesin cuci, kulkas, dan produk pilihan pendukung perayaan Natal.",
+  text: "Diskon 25% penuh untuk puluhan model perkakas, perawatan diri, dan peralatan rumah tangga; produk lain mengikuti potongan promonya masing-masing.",
   label: "Diskon s.d. 25%",
   image: `${import.meta.env.BASE_URL}promo-natal-2027.jpg`,
   alt: "Promo Natal dan Tahun Baru HARTINI, diskon hingga 25 persen tanpa minimum belanja, 1 sampai 31 Desember 2027",
@@ -2347,8 +2347,10 @@ function PromoPage({ addToCart }: { addToCart: (product: Product) => void }) {
               </span>
               <h2 className="mt-5 font-heading text-2xl font-bold">{PROMO.title}</h2>
               <p className="mt-3 text-sm leading-6 text-white/70">
-                Diskon hingga 25% {PROMO.note.toLowerCase()}, {PROMO.period}. Potongan terbesar
-                untuk TV, audio, kulkas, mesin cuci, laptop, dan peralatan dapur.
+                {PROMO.period}, {PROMO.note.toLowerCase()}. Potongan penuh{" "}
+                {Math.round(PROMO.max * 100)}% berlaku untuk {PROMO.fullCount} model yang marginnya
+                sanggup menanggungnya; produk lain memakai potongan promo masing-masing 3-15%,
+                langsung dari tabel promo di database.
               </p>
               <p className="mb-3 mt-6 text-xs font-bold text-white/50">Berakhir dalam</p>
               <div className="flex gap-2">
@@ -2372,7 +2374,7 @@ function PromoPage({ addToCart }: { addToCart: (product: Product) => void }) {
             <SectionTitle
               eyebrow="PILIHAN PRODUK DISKON"
               title={`${promoProducts.length} produk sedang diskon`}
-              text="Harga di bawah ini sudah dipotong. Harga normal dicoret agar jelas berapa hematnya."
+              text={`Diurutkan dari potongan terbesar, jadi ${PROMO.fullCount} produk berdiskon ${Math.round(PROMO.max * 100)}% tampil paling atas. Harga normal dicoret agar jelas berapa hematnya.`}
             />
           </div>
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">

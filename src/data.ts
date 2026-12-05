@@ -1,6 +1,7 @@
 // Katalog, cabang & parameter dibentuk dari DB_HARTINI_toko_elektronik_2027.xlsx
 // lewat scripts/build_data.py. Jangan edit src/generated/catalog.json secara manual.
 import catalog from "./generated/catalog.json";
+import promoData from "./generated/promo.json";
 
 export type Product = {
   id: string;
@@ -97,32 +98,48 @@ export function tierFor(total: number): string {
   return t;
 }
 /** Sapaan untuk dokumen resmi: pelanggan perorangan disapa Bapak/Ibu. */
-// ---------- Promo Natal & Tahun Baru 2027 ----------
-export const PROMO = {
-  title: "Promo Natal & Tahun Baru",
-  period: "1 - 31 Desember 2027",
-  note: "Tanpa minimum belanja",
+// ---------- Promo Natal & Tahun Baru ----------
+// Sumber: tabel m_promo & m_promo_produk di database sistem, diolah
+// scripts/build_promo.py. Diskon 25% hanya untuk model yang margin kotornya
+// >= 33% sehingga setelah dipotong masih untung; sisanya memakai diskon asli
+// dari database (3%-15%).
+const bulan = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+const tanggalId = (iso: string) => {
+  const [y, m, d] = iso.split("-");
+  return `${Number(d)} ${bulan[Number(m) - 1]} ${y}`;
 };
 
-/** Kategori yang masuk kampanye perayaan (sesuai flyer landing page). */
-const PROMO_CATEGORIES = [
-  "Display Panel",
-  "Home Audio",
-  "Refrigerator & Freezer",
-  "Washer & Dryers",
-  "Kitchen Appliances",
-  "Home Appliances",
-  "Computer",
-];
+export const PROMO = {
+  code: promoData.kode,
+  title: promoData.nama,
+  period: `${tanggalId(promoData.mulai)} - ${tanggalId(promoData.selesai)}`,
+  note:
+    promoData.minBelanja > 0
+      ? `Minimum belanja Rp ${promoData.minBelanja.toLocaleString("id-ID")}`
+      : "Tanpa minimum belanja",
+  max: promoData.maks,
+  /** jumlah model yang mendapat diskon penuh */
+  fullCount: Object.values(promoData.items).filter((v) => v >= promoData.maks).length,
+};
 
-/**
- * Potongan promo per produk. Ini keputusan dagang, bukan isi database:
- * barang kampanye yang stoknya menumpuk (OVERSTOCK di sheet Stok Inventory)
- * dipotong 25% agar cepat berputar, produk kampanye lainnya 15%.
- */
+const PROMO_ITEMS = promoData.items as Record<string, number>;
+
+/** Potongan promo per produk, dari tabel promo di database. */
 export function promoPct(p: Product) {
-  if (!PROMO_CATEGORIES.includes(p.category)) return 0;
-  return p.stockStatus === "OVERSTOCK" ? 0.25 : 0.15;
+  return PROMO_ITEMS[p.id] ?? 0;
 }
 
 /** Harga yang benar-benar dibayar pelanggan (dibulatkan ke ribuan terdekat). */
