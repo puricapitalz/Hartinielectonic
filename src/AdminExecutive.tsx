@@ -15,6 +15,10 @@ import {
   type Tx,
 } from "./finance";
 import { profitTargetTable, targetTable, type Plan } from "./plan";
+import { branches } from "./data";
+
+/** luas toko (m2) per cabang, dipakai untuk penjualan per meter persegi */
+const AREA: Record<string, number> = Object.fromEntries(branches.map((b) => [b.branch, b.area]));
 
 // Ambang di bawah ini diturunkan dari Feasibility Study tahun 1 (dasar DPP):
 // laba kotor 82,37/418,66 = 19,7%; laba kontribusi cabang 28,32/431,0 = 6,6%;
@@ -674,6 +678,10 @@ export default function AdminExecutive({
       const p = pnl(report, [b], months);
       const t = sumTarget(model, [b], months);
       const pPrev = month > 0 ? pnl(report, [b], [month - 1]).dpp : 0;
+      const luas = AREA[b] || 0;
+      const returTrx = returns.filter(
+        (r) => isCountedReturn(r) && r.branch === b && months.includes(new Date(r.date).getMonth()),
+      ).length;
       return {
         b,
         dpp: p.dpp,
@@ -684,6 +692,9 @@ export default function AdminExecutive({
         profit: p.operatingProfit,
         margin: p.operatingMargin,
         returns: p.returns,
+        returTrx,
+        luas,
+        perM2: luas ? p.dpp / luas : 0,
       };
     });
     const achMonth = model.branches.map((b) => {
@@ -1147,14 +1158,17 @@ export default function AdminExecutive({
         }
       >
         <div className="-mx-5 overflow-x-auto">
-          <table className="w-full min-w-[860px] text-sm">
+          <table className="w-full min-w-[1120px] text-sm">
             <thead>
               <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-[.06em] text-slate-500">
                 {[
                   "Cabang",
-                  "Omzet bersih",
+                  "Penjualan",
                   "% Target",
-                  cardPeriod === "bulan" ? "vs bln lalu" : "",
+                  cardPeriod === "bulan" ? `vs ${SHORT[Math.max(0, month - 1)]}` : "",
+                  "Luas (m²)",
+                  "Penjualan / m²",
+                  "Retur (trx)",
                   "Margin kotor",
                   "Biaya / omzet",
                   "Laba bersih",
@@ -1163,7 +1177,7 @@ export default function AdminExecutive({
                 ].map((h, i) => (
                   <th
                     key={i}
-                    className={`whitespace-nowrap px-5 py-2.5 font-bold ${i > 0 && i < 8 ? "text-right" : ""}`}
+                    className={`whitespace-nowrap px-5 py-2.5 font-bold ${i > 0 && i < 11 ? "text-right" : ""}`}
                   >
                     {h}
                   </th>
@@ -1188,6 +1202,13 @@ export default function AdminExecutive({
                         ? ""
                         : `${c.growth >= 0 ? "+" : "−"}${pct(Math.abs(c.growth), 0)}`}
                     </td>
+                    <td className="px-5 py-2.5 text-right text-slate-500">
+                      {c.luas ? c.luas.toLocaleString("id-ID") : "-"}
+                    </td>
+                    <td className="px-5 py-2.5 text-right font-semibold">{rp(c.perM2)}</td>
+                    <td className="px-5 py-2.5 text-right">
+                      {c.returTrx ? `${c.returTrx} · ${rp(c.returns)}` : "-"}
+                    </td>
                     <td className="px-5 py-2.5 text-right">{pct(c.gm)}</td>
                     <td
                       className={`px-5 py-2.5 text-right ${c.opex > TARGET.opexRatio ? "font-bold text-[#a32727]" : ""}`}
@@ -1211,8 +1232,11 @@ export default function AdminExecutive({
         </div>
         <p className="mt-3 text-[11px] text-slate-500">
           Status memakai yang terburuk antara pencapaian omzet dan net margin. Biaya/omzet di atas{" "}
-          {pct(TARGET.opexRatio, 0)} ditandai merah. Klik baris untuk memfokuskan dasbor ke cabang
-          itu.
+          {pct(TARGET.opexRatio, 0)} ditandai merah. Kolom penjualan per meter persegi membuat toko
+          kecil yang penataannya efisien tetap terlihat unggul dibanding toko besar. Kolom retur
+          menampilkan jumlah transaksi sekaligus rupiahnya, karena retur Rp100 juta dari satu TV
+          mahal berbeda sekali artinya dari retur Rp50 juta dari puluhan nota kecil. Klik baris
+          untuk memfokuskan dasbor ke cabang itu.
         </p>
       </Panel>
 

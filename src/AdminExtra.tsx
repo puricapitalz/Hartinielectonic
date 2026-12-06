@@ -812,9 +812,12 @@ export function AdminProducts({ canEdit }: { canEdit: boolean }) {
  * [0] no invoice, [1] id pelanggan, [2] nama pelanggan, [3] nama sales, [4] cabang,
  * [5] jenis, [6] tgl (serial), [7] jatuh tempo, [8] tgl kirim|null, [9] via,
  * [10] status bayar, [11] metode, [12] no faktur pajak, [13] total, [14] DPP,
- * [15] PPN, [16] baris barang [kode, nama, qty, harga, total].
+ * [15] PPN, [16] baris barang, [17] tipe pelanggan, [18] total bruto,
+ * [19] total diskon, [20] potongan poin, [21] potongan voucher, [22] subtotal,
+ * [23] tarif PPN, [24] faktor DPP nilai lain, [25] poin diperoleh, [26] shift.
+ * Baris barang: [kode, nama, qty, harga, diskon %, nilai diskon, total].
  */
-type InvoiceLine = [string, string, number, number, number];
+type InvoiceLine = [string, string, number, number, number, number, number];
 type InvoiceRow = [
   string,
   string,
@@ -834,6 +837,15 @@ type InvoiceRow = [
   number,
   InvoiceLine[],
   string,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
 ];
 
 const tgl = (serial: number | null) =>
@@ -869,12 +881,26 @@ function FakturView({ inv, onClose }: { inv: InvoiceRow; onClose: () => void }) 
       ["Jenis Faktur", inv[5]],
       [inv[5] === "Layanan" ? "Sumber Order" : "Metode Pembayaran", inv[11]],
       [],
-      ["Kode", "Nama", "Qty", "Harga", "Total"],
-      ...inv[16].map((l) => [l[0], l[1], l[2], l[3], l[4]]),
+      ["Kode", "Nama", "Qty", "Harga", "Diskon %", "Nilai Diskon", "Total"],
+      ...inv[16].map((l): Array<string | number> => [
+        l[0],
+        l[1],
+        l[2],
+        l[3],
+        (l[4] * 100).toFixed(0),
+        l[5],
+        l[6],
+      ]),
       [],
+      ["Total Bruto", inv[18]],
+      ["Diskon Barang", -inv[19]],
+      ["Potongan Poin", -inv[20]],
+      ["Potongan Voucher", -inv[21]],
+      ["Subtotal", inv[22]],
       ["DPP", inv[14]],
       ["PPN", inv[15]],
       ["Total Tagihan", inv[13]],
+      ["Poin Diperoleh", inv[25]],
       ["Status Pembayaran", inv[10]],
       ["Jatuh Tempo", tgl(inv[7])],
       ["No Faktur Pajak", inv[12] || "-"],
@@ -965,6 +991,8 @@ function FakturView({ inv, onClose }: { inv: InvoiceRow; onClose: () => void }) 
                 <th className="border border-slate-200 p-2">Nama</th>
                 <th className="border border-slate-200 p-2 text-right">Qty</th>
                 <th className="border border-slate-200 p-2 text-right">Harga</th>
+                <th className="border border-slate-200 p-2 text-right">Diskon</th>
+                <th className="border border-slate-200 p-2 text-right">Nilai diskon</th>
                 <th className="border border-slate-200 p-2 text-right">Total</th>
               </tr>
             </thead>
@@ -977,27 +1005,61 @@ function FakturView({ inv, onClose }: { inv: InvoiceRow; onClose: () => void }) 
                   <td className="border border-slate-200 p-2">{l[1]}</td>
                   <td className="border border-slate-200 p-2 text-right">{l[2]}</td>
                   <td className="border border-slate-200 p-2 text-right">{formatPrice(l[3])}</td>
+                  <td className="border border-slate-200 p-2 text-right text-slate-500">
+                    {l[4] ? `${(l[4] * 100).toFixed(0)}%` : "-"}
+                  </td>
+                  <td className="border border-slate-200 p-2 text-right text-red-600">
+                    {l[5] ? `-${formatPrice(l[5])}` : "-"}
+                  </td>
                   <td className="border border-slate-200 p-2 text-right font-semibold">
-                    {formatPrice(l[4])}
+                    {formatPrice(l[6])}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
           <div className="mt-4 flex flex-wrap justify-end gap-6">
-            <div className="min-w-[220px] space-y-1 text-sm tabular-nums">
-              <div className="flex justify-between gap-6 text-slate-600">
-                <span>DPP</span>
-                <span>{formatPrice(inv[14])}</span>
-              </div>
-              <div className="flex justify-between gap-6 text-slate-600">
-                <span>PPN {Math.round(params.ppn * 100)}%</span>
-                <span>{formatPrice(inv[15])}</span>
-              </div>
-              <div className="flex justify-between gap-6 border-t border-slate-200 pt-1 font-heading text-base font-extrabold text-[#12285C]">
-                <span>Total</span>
+            <div className="min-w-[280px] space-y-1 text-sm tabular-nums">
+              {(
+                [
+                  ["Total bruto", inv[18], false],
+                  ["Diskon barang", -inv[19], false],
+                  ["Potongan poin", -inv[20], false],
+                  ["Potongan voucher", -inv[21], false],
+                  ["Subtotal setelah diskon", inv[22], true],
+                  [
+                    `DPP nilai lain (${Math.round((inv[24] || 11 / 12) * 12)}/12)`,
+                    inv[22] - inv[15],
+                    false,
+                  ],
+                  [`PPN ${Math.round((inv[23] || 0.12) * 100)}%`, inv[15], false],
+                ] as Array<[string, number, boolean]>
+              )
+                .filter(([, v], i) => v !== 0 || i < 2 || i === 4)
+                .map(([k, v, tebal]) => (
+                  <div
+                    key={k}
+                    className={`flex justify-between gap-6 ${
+                      v < 0
+                        ? "text-red-600"
+                        : tebal
+                          ? "border-t border-slate-200 pt-1 font-bold text-[#12285C]"
+                          : "text-slate-600"
+                    }`}
+                  >
+                    <span>{k}</span>
+                    <span>{v < 0 ? `-${formatPrice(-v)}` : formatPrice(v)}</span>
+                  </div>
+                ))}
+              <div className="flex justify-between gap-6 border-t-2 border-slate-300 pt-1 font-heading text-base font-extrabold text-[#12285C]">
+                <span>Total tagihan</span>
                 <span>{formatPrice(inv[13])}</span>
               </div>
+              {inv[25] > 0 && (
+                <p className="pt-1 text-[11px] font-semibold text-emerald-700">
+                  Poin diperoleh: {inv[25].toLocaleString("id-ID")} poin
+                </p>
+              )}
             </div>
           </div>
           <div className="mt-6 flex flex-wrap items-end justify-between gap-6 border-t border-slate-100 pt-4 text-xs text-slate-500">

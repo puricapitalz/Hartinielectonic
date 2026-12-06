@@ -81,6 +81,7 @@ import {
   ReportBarangMati,
   ReportBeliUlang,
   ReportEvaluasiKasir,
+  ReportAging,
   ReportGudang,
   ReportKpiToko,
   ReportTutupKas,
@@ -5407,6 +5408,7 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Evaluasi Kasir",
     "Beli Ulang",
     "Gudang & Rak",
+    "Umur Stok",
     "Tutup Kas",
     "Rekonsiliasi",
   ],
@@ -5424,11 +5426,12 @@ const ROLE_TABS: Record<AdminRole, string[]> = {
     "Evaluasi Kasir",
     "Beli Ulang",
     "Gudang & Rak",
+    "Umur Stok",
     "Tutup Kas",
   ],
   staff: ["Data Penjualan", "Retur", "Review Barang", "Stok"],
   kasir: ["Tutup Kas"],
-  gudang: ["Gudang & Rak", "Stok"],
+  gudang: ["Gudang & Rak", "Umur Stok", "Stok"],
 };
 
 /**
@@ -5643,6 +5646,7 @@ function AdminPage({
           {active === "Gudang & Rak" && <ReportGudang ops={ops} db={db} branch={branch} />}
           {active === "Evaluasi Kasir" && <ReportEvaluasiKasir ops={ops} branch={branch} />}
           {active === "Beli Ulang" && <ReportBeliUlang ops={ops} db={db} branch={branch} />}
+          {active === "Umur Stok" && <ReportAging ops={ops} branch={branch} />}
           {active === "Barang Mati" && <ReportBarangMati ops={ops} db={db} />}
           {active === "KPI Toko" && <ReportKpiToko ops={ops} db={db} report={report} plan={plan} />}
           {active === "Rencana vs Realisasi" &&

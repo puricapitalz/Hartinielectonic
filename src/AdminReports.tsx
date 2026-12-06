@@ -12,7 +12,8 @@ import { formatPrice, params } from "./data";
 import {
   KPI_DEFS,
   KPI_TARGET,
-  PAY_LABELS,
+  agingReport,
+  bucketLabels,
   branchKpis,
   cashierScores,
   closingOf,
@@ -155,27 +156,28 @@ export function ReportTutupKas({
   const rows = useMemo(
     () =>
       ops
-        ? ops.cashiers.filter((r) => (!branch || r[1] === branch) && (!kasirId || r[2] === kasirId))
+        ? ops.cashiers.filter((r) => (!branch || r[3] === branch) && (!kasirId || r[4] === kasirId))
         : [],
     [ops, branch, kasirId],
   );
-  const dates = useMemo(() => [...new Set(rows.map((r) => r[0]))].sort((a, b) => b - a), [rows]);
+  const dates = useMemo(() => [...new Set(rows.map((r) => r[1]))].sort((a, b) => b - a), [rows]);
   const [date, setDate] = useState(0);
-  const [kasir, setKasir] = useState("");
+  const [pick, setPick] = useState("");
   if (!ops) return <Loading />;
   const serial = date || dates[0];
-  const hari = rows.filter((r) => r[0] === serial);
-  const pilihan = hari.find((r) => r[2] === kasir) ?? hari[0];
+  const hari = rows.filter((r) => r[1] === serial);
+  const pilihan = hari.find((r) => r[0] === pick) ?? hari[0];
   if (!pilihan) return <p className="text-sm text-slate-500">Tidak ada penutupan kas.</p>;
   const c = closingOf(ops, pilihan);
   const kurang = c.selisih < 0;
+  const mesin = ops.edc[c.edc];
 
   return (
     <div className="space-y-5">
       <Head
         kode="FL-1"
-        judul="Tutup Kas Harian"
-        keputusan="Uang yang ada di laci cocok dengan penjualan? Kurang berarti harus ditelusuri sebelum pulang."
+        judul={`Tutup Kas ${c.kasir} · ${pilihan[3]}`}
+        keputusan="Uang yang ada di laci cocok dengan catatan sistem? Kurang berarti harus ditelusuri sebelum shift ditutup."
       />
       {kasirId && (
         <p className="rounded-xl bg-[#F4F6FA] p-3 text-[11px] leading-5 text-slate-600">
@@ -187,40 +189,39 @@ export function ReportTutupKas({
         <Select
           label="Tanggal"
           value={String(serial)}
-          onChange={(v) => setDate(Number(v))}
+          onChange={(v) => {
+            setDate(Number(v));
+            setPick("");
+          }}
           options={dates.slice(0, 120).map((d) => [String(d), dateLabel(d)])}
         />
-        {kasirId ? (
-          <div className="text-xs font-semibold text-slate-500">
-            Kasir
-            <p className="mt-1 flex min-h-10 items-center rounded-xl bg-[#F4F6FA] px-3 text-sm font-bold text-[#12285C]">
-              {c.kasir} · {pilihan[1]}
-            </p>
-          </div>
-        ) : (
-          <Select
-            label="Kasir"
-            value={pilihan[2]}
-            onChange={setKasir}
-            options={hari.map((r) => [r[2], `${ops.staff[r[2]]?.[0] ?? r[2]} (${r[1]})`])}
-          />
-        )}
+        <Select
+          label={kasirId ? "Shift" : "Kasir & shift"}
+          value={pilihan[0]}
+          onChange={setPick}
+          options={hari.map((r) => [
+            r[0],
+            kasirId
+              ? `Shift ${r[2]} · ${jam(r[16])}-${jam(r[17])}`
+              : `${ops.staff[r[4]]?.[0] ?? r[4]} · shift ${r[2]} (${r[3]})`,
+          ])}
+        />
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
+          label="Shift"
+          value={`Shift ${pilihan[2]}`}
+          hint={`${c.shift.replace(/^Shift \d+ /, "")} · tutup kas ${jam(pilihan[15])}`}
+        />
+        <Stat
           label="Jumlah nota"
-          value={String(pilihan[3])}
-          hint={`Tutup kas ${jam(pilihan[13])}`}
+          value={`${c.lembar} lembar`}
+          hint={`Transaksi ${jam(pilihan[16])} - ${jam(pilihan[17])}`}
         />
-        <Stat label="Total penjualan" value={rp(c.penjualan)} hint="Tunai + non tunai" />
+        <Stat label="Total penjualan" value={rp(c.penjualan)} hint="Seluruh cara bayar" />
         <Stat
-          label="Tunai seharusnya"
-          value={rp(c.seharusnya)}
-          hint={`Modal ${rp(pilihan[4])} + tunai ${rp(pilihan[5])}`}
-        />
-        <Stat
-          label={kurang ? "Kurang" : c.selisih > 0 ? "Lebih" : "Selisih"}
+          label={kurang ? "Kas kurang" : c.selisih > 0 ? "Kas lebih" : "Selisih kas"}
           value={rp(Math.abs(c.selisih))}
           tone={kurang ? "bad" : c.selisih > 0 ? "warn" : "good"}
           hint={
@@ -234,73 +235,101 @@ export function ReportTutupKas({
       </div>
 
       <section className={`${card} overflow-hidden`}>
-        <h3 className="px-4 pt-4 font-heading text-sm font-bold text-[#12285C]">
-          Rincian per cara bayar
-        </h3>
+        <h3 className="px-4 pt-4 font-heading text-sm font-bold text-[#12285C]">Rincian bayar</h3>
         <p className="px-4 pb-3 pt-1 text-[11px] text-slate-500">
-          Cocokkan baris tunai dengan uang fisik; baris non tunai dicocokkan dengan bukti settlement
-          mesin EDC, QRIS, dan rekening.
+          Tunai dicocokkan dengan uang fisik di laci; non tunai dengan slip settlement EDC{" "}
+          {mesin ? `${c.edc} (meja ${mesin[1]}, ${mesin[2]})` : c.edc} dan mutasi rekening.
         </p>
-        <table className="w-full text-sm">
-          <thead className="bg-[#F4F6FA]">
-            <tr>
-              <th className={th}>Cara bayar</th>
-              <th className={`${th} text-right`}>Nilai</th>
-              <th className={`${th} text-right`}>Porsi</th>
-              <th className={th}>Dicocokkan dengan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {PAY_LABELS.map(([label, idx]) => {
-              const v = pilihan[idx] as number;
-              return (
-                <tr key={label} className="border-t border-slate-100">
-                  <td className="px-4 py-2.5 font-semibold text-slate-700">{label}</td>
-                  <td className={`${td} text-right`}>{rp(v)}</td>
-                  <td className={`${td} text-right text-slate-500`}>
-                    {c.penjualan ? pct(v / c.penjualan, 0) : "0%"}
-                  </td>
-                  <td className="px-4 py-2.5 text-xs text-slate-500">
-                    {label === "Tunai"
-                      ? "Uang fisik di laci"
-                      : label === "Cicilan 0%"
-                        ? "Konfirmasi mitra pembiayaan"
-                        : "Bukti settlement / mutasi rekening"}
-                  </td>
-                </tr>
-              );
-            })}
-            <tr className="border-t-2 border-slate-200 bg-[#F4F6FA] font-bold">
-              <td className="px-4 py-2.5">Total penjualan</td>
-              <td className={`${td} text-right`}>{rp(c.penjualan)}</td>
-              <td className={`${td} text-right`}>100%</td>
-              <td />
-            </tr>
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead className="bg-[#F4F6FA]">
+              <tr>
+                <th className={th}>Cara bayar</th>
+                <th className={`${th} text-right`}>Nilai</th>
+                <th className={`${th} text-right`}>Lembar nota</th>
+                <th className={`${th} text-right`}>Persentase</th>
+                <th className={`${th} text-right`}>Nilai slip bukti</th>
+                <th className={`${th} text-right`}>Selisih</th>
+              </tr>
+            </thead>
+            <tbody>
+              {c.methods.map((m) => {
+                const beda = m[4] - m[2];
+                return (
+                  <tr key={m[0]} className="border-t border-slate-100">
+                    <td className="px-4 py-2.5 font-semibold text-slate-700">{m[0]}</td>
+                    <td className={`${td} text-right`}>{rp(m[2])}</td>
+                    <td className={`${td} text-right`}>{m[1]} lembar</td>
+                    <td className={`${td} text-right text-slate-500`}>
+                      {c.penjualan ? pct(m[2] / c.penjualan, 0) : "0%"}
+                    </td>
+                    <td className={`${td} text-right text-slate-500`}>{rp(m[4])}</td>
+                    <td
+                      className={`${td} text-right ${beda ? "font-bold text-red-600" : "text-slate-400"}`}
+                    >
+                      {beda ? rp(beda) : "0"}
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr className="border-t-2 border-slate-200 bg-[#F4F6FA] font-bold">
+                <td className="px-4 py-2.5">TOTAL</td>
+                <td className={`${td} text-right`}>{rp(c.penjualan)}</td>
+                <td className={`${td} text-right`}>{c.lembar} lembar</td>
+                <td className={`${td} text-right`}>100%</td>
+                <td className={`${td} text-right`}>
+                  {rp(c.methods.reduce((s2, m) => s2 + m[4], 0))}
+                </td>
+                <td className={`${td} text-right ${c.selisihBukti ? "text-red-600" : ""}`}>
+                  {c.selisihBukti ? rp(c.selisihBukti) : "0"}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className={`${card} p-5`}>
         <h3 className="font-heading text-sm font-bold text-[#12285C]">Berita acara tutup kas</h3>
-        <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-          {[
-            ["Modal kas awal", rp(pilihan[4])],
-            ["Penjualan tunai", rp(pilihan[5])],
-            ["Tunai seharusnya", rp(c.seharusnya)],
-            ["Tunai fisik dihitung", rp(pilihan[6])],
-            ["Selisih", `${c.selisih > 0 ? "+" : ""}${rp(c.selisih)}`],
-            ["Disetor ke bank", rp(Math.max(0, pilihan[6] - pilihan[4]))],
-          ].map(([k, v]) => (
-            <div key={k} className="flex justify-between gap-4 border-b border-slate-100 pb-1.5">
+        <div className="mt-4 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+          {(
+            [
+              ["Modal kas awal", pilihan[8], false],
+              ["Penjualan tunai", pilihan[9], false],
+              ["Kas akhir seharusnya", c.kasSeharusnya, true],
+              ["Tunai fisik dihitung", c.kasFisik, true],
+              ["Selisih", c.selisih, true],
+              ["Setoran ke bank", pilihan[13], false],
+            ] as Array<[string, number, boolean]>
+          ).map(([k, v, tebal]) => (
+            <div
+              key={k}
+              className="flex items-center justify-between gap-4 border-b border-slate-100 py-1.5"
+            >
               <dt className="text-slate-500">{k}</dt>
-              <dd className="font-semibold tabular-nums text-[#12285C]">{v}</dd>
+              <dd
+                className={`tabular-nums ${
+                  k === "Selisih" && v !== 0
+                    ? "font-bold text-red-600"
+                    : tebal
+                      ? "font-bold text-[#12285C]"
+                      : "font-semibold text-[#12285C]"
+                }`}
+              >
+                {k === "Selisih" && v > 0 ? "+" : ""}
+                {rp(v)}
+              </dd>
             </div>
           ))}
-        </dl>
-        <Rumus>
-          tunai seharusnya = modal kas awal + penjualan tunai; selisih = tunai fisik − tunai
-          seharusnya. Kasir tidak perlu daftar barang: yang dicocokkan hanya uang dan cara bayar.
-        </Rumus>
+        </div>
+        <div className="mt-4">
+          <Rumus>
+            kas akhir seharusnya = modal kas awal + penjualan tunai. Selisih = tunai fisik dihitung
+            − kas akhir seharusnya. Angka yang dulu diberi judul "tunai" sebenarnya kas akhir,
+            karena sudah termasuk modal kas awal; keduanya kini dipisah. Jumlah lembar nota per cara
+            bayar dipakai untuk mencocokkan struk yang diserahkan ke finance.
+          </Rumus>
+        </div>
       </section>
     </div>
   );
@@ -330,7 +359,7 @@ export function ReportGudang({
     <div className="space-y-5">
       <Head
         kode="FL-2"
-        judul="Stok Gudang & Rak"
+        judul={`Gudang & Rak Display · Cabang ${aktif ?? ""}`}
         keputusan="Barang apa yang hari ini harus dipindah dari gudang ke rak toko, dan barang mana yang sudah lama tidak bergerak."
       />
       {!branch && (
@@ -344,7 +373,7 @@ export function ReportGudang({
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Model disetok" value={String(rows.length)} hint={`Cabang ${aktif}`} />
+        <Stat label="Model disimpan" value={String(rows.length)} hint="Gudang + rak display" />
         <Stat
           label="Perlu dipindah ke rak"
           value={String(pindah.length)}
@@ -372,8 +401,28 @@ export function ReportGudang({
           <button
             onClick={() =>
               downloadCsv(`pindah-rak-${aktif}.csv`, [
-                ["Kode", "Nama", "Gudang", "Rak", "Minimum rak", "Pindah", "Kecepatan"],
-                ...pindah.map((r) => [r.sku, r.nama, r.gdg, r.rak, r.minimum, r.pindah, r.speed]),
+                [
+                  "Kode",
+                  "Nama",
+                  "Kode rak display",
+                  "Minimum rak",
+                  "Kode rak gudang",
+                  "Stok gudang",
+                  "Stok rak",
+                  "Pindahkan",
+                  "Kecepatan",
+                ],
+                ...pindah.map((r) => [
+                  r.sku,
+                  r.nama,
+                  r.rakDisplay,
+                  r.minimum,
+                  r.rakGudang,
+                  r.gdg,
+                  r.rak,
+                  r.pindah,
+                  r.speed,
+                ]),
               ])
             }
             className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-[#12285C]"
@@ -387,9 +436,11 @@ export function ReportGudang({
               <tr>
                 <th className={th}>Kode</th>
                 <th className={th}>Nama barang</th>
-                <th className={`${th} text-right`}>Gudang</th>
-                <th className={`${th} text-right`}>Rak</th>
+                <th className={th}>Kode rak display</th>
                 <th className={`${th} text-right`}>Min. rak</th>
+                <th className={th}>Kode rak gudang</th>
+                <th className={`${th} text-right`}>Stok gudang</th>
+                <th className={`${th} text-right`}>Stok rak</th>
                 <th className={`${th} text-right`}>Pindahkan</th>
                 <th className={th}>Kecepatan</th>
               </tr>
@@ -399,11 +450,15 @@ export function ReportGudang({
                 <tr key={r.sku} className="border-t border-slate-100">
                   <td className={`${td} font-semibold text-[#12285C]`}>{r.sku}</td>
                   <td className="px-4 py-2.5">{r.nama}</td>
+                  <td className="px-4 py-2.5 font-semibold text-[#2a78d6]">
+                    {r.rakDisplay || "-"}
+                  </td>
+                  <td className={`${td} text-right text-slate-500`}>{r.minimum}</td>
+                  <td className="px-4 py-2.5 text-slate-600">{r.rakGudang || "-"}</td>
                   <td className={`${td} text-right`}>{r.gdg}</td>
                   <td className={`${td} text-right ${r.rak === 0 ? "font-bold text-red-600" : ""}`}>
                     {r.rak}
                   </td>
-                  <td className={`${td} text-right text-slate-500`}>{r.minimum}</td>
                   <td className={`${td} text-right font-bold text-[#FF7A1A]`}>{r.pindah}</td>
                   <td className="px-4 py-2.5">
                     <Badge
@@ -415,7 +470,7 @@ export function ReportGudang({
               ))}
               {!pindah.length && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-sm text-slate-500">
+                  <td colSpan={9} className="px-4 py-6 text-center text-sm text-slate-500">
                     Semua rak sudah terisi minimum. Tidak ada yang perlu dipindah.
                   </td>
                 </tr>
@@ -428,7 +483,8 @@ export function ReportGudang({
             pindahkan ke rak bila saldo rak &lt; display minimum dan gudang masih ada. Display
             minimum 2 unit untuk barang cepat (terjual ≤ 30 hari lalu), 1 unit untuk lainnya.
             Kecepatan dari hari sejak terakhir terjual di cabang ini: ≤30 cepat, ≤90 normal, &gt;90
-            lambat.
+            lambat. Kode rak display dan kode rak gudang diambil dari tabel posisi rak, sehingga
+            staf tahu persis barang diambil dari rak mana dan ditaruh di rak mana.
           </Rumus>
         </div>
       </section>
@@ -446,6 +502,7 @@ export function ReportGudang({
               <tr>
                 <th className={th}>Kode</th>
                 <th className={th}>Nama barang</th>
+                <th className={th}>Kode rak</th>
                 <th className={`${th} text-right`}>Stok</th>
                 <th className={`${th} text-right`}>Hari sejak terjual</th>
                 <th className={`${th} text-right`}>Rata-rata / bulan</th>
@@ -456,6 +513,9 @@ export function ReportGudang({
                 <tr key={r.sku} className="border-t border-slate-100">
                   <td className={`${td} font-semibold text-[#12285C]`}>{r.sku}</td>
                   <td className="px-4 py-2.5">{r.nama}</td>
+                  <td className="px-4 py-2.5 text-slate-600">
+                    {r.rakDisplay || r.rakGudang || "-"}
+                  </td>
                   <td className={`${td} text-right`}>{r.gdg + r.rak}</td>
                   <td className={`${td} text-right font-bold text-red-600`}>
                     {r.hariSejakJual >= 999 ? "belum pernah" : r.hariSejakJual}
@@ -519,7 +579,7 @@ export function ReportEvaluasiKasir({ ops, branch }: { ops: Ops | null; branch?:
           tone={totalKurang ? "bad" : "good"}
         />
         <Stat
-          label="Hari tanpa selisih"
+          label="Shift tanpa selisih"
           value={pct(
             1 -
               scores.reduce((s, c) => s + c.hariSelisih, 0) /
@@ -543,18 +603,21 @@ export function ReportEvaluasiKasir({ ops, branch }: { ops: Ops | null; branch?:
               downloadCsv(`evaluasi-kasir-${branch ?? "semua"}.csv`, [
                 [
                   "Kasir",
-                  "Hari kerja",
+                  "Cabang",
+                  "Shift ditutup",
                   "Nota",
                   "Penjualan",
                   "Hari selisih",
                   "% selisih",
                   "Kas kurang",
                   "Kas lebih",
+                  "Salah metode",
                   "Rata tutup kas",
                   "Kategori",
                 ],
                 ...scores.map((s) => [
                   s.nama,
+                  s.cabang,
                   s.hari,
                   s.nota,
                   Math.round(s.penjualan),
@@ -562,6 +625,7 @@ export function ReportEvaluasiKasir({ ops, branch }: { ops: Ops | null; branch?:
                   (s.rasio * 100).toFixed(1),
                   s.kurang,
                   s.lebih,
+                  s.salahMetode,
                   jam(s.rataJam),
                   s.kategori,
                 ]),
@@ -577,13 +641,15 @@ export function ReportEvaluasiKasir({ ops, branch }: { ops: Ops | null; branch?:
             <thead className="bg-[#F4F6FA]">
               <tr>
                 <th className={th}>Kasir</th>
-                <th className={`${th} text-right`}>Hari kerja</th>
+                <th className={th}>Cabang</th>
+                <th className={`${th} text-right`}>Shift ditutup</th>
                 <th className={`${th} text-right`}>Nota</th>
                 <th className={`${th} text-right`}>Nota/hari</th>
                 <th className={`${th} text-right`}>Penjualan</th>
                 <th className={`${th} text-right`}>Hari selisih</th>
                 <th className={`${th} text-right`}>% selisih</th>
                 <th className={`${th} text-right`}>Kas kurang</th>
+                <th className={`${th} text-right`}>Salah metode</th>
                 <th className={`${th} text-right`}>Rata tutup kas</th>
                 <th className={th}>Kategori</th>
               </tr>
@@ -592,6 +658,7 @@ export function ReportEvaluasiKasir({ ops, branch }: { ops: Ops | null; branch?:
               {scores.slice(0, 40).map((s) => (
                 <tr key={s.id} className="border-t border-slate-100">
                   <td className="px-4 py-2.5 font-semibold text-[#12285C]">{s.nama}</td>
+                  <td className="px-4 py-2.5 text-slate-500">{s.cabang}</td>
                   <td className={`${td} text-right`}>{s.hari}</td>
                   <td className={`${td} text-right`}>{s.nota.toLocaleString("id-ID")}</td>
                   <td className={`${td} text-right text-slate-500`}>{num(s.notaPerHari)}</td>
@@ -602,6 +669,11 @@ export function ReportEvaluasiKasir({ ops, branch }: { ops: Ops | null; branch?:
                     className={`${td} text-right ${s.kurang ? "text-red-600" : "text-slate-400"}`}
                   >
                     {s.kurang ? rp(s.kurang) : "-"}
+                  </td>
+                  <td
+                    className={`${td} text-right ${s.salahMetode ? "font-bold text-amber-600" : "text-slate-400"}`}
+                  >
+                    {s.salahMetode || "-"}
                   </td>
                   <td className={`${td} text-right text-slate-500`}>{jam(s.rataJam)}</td>
                   <td className="px-4 py-2.5">
@@ -623,9 +695,11 @@ export function ReportEvaluasiKasir({ ops, branch }: { ops: Ops | null; branch?:
         </div>
         <div className="p-4">
           <Rumus>
-            frekuensi selisih = hari selisih / hari kerja. Teliti &lt; 3%, perlu dibina 3-10%,
-            ceroboh &gt; 10% atau total kas kurang &gt; Rp500.000. Kolom rata tutup kas memakai jam
-            setoran dicatat, untuk melihat kasir yang selalu menutup kas terlalu malam.
+            frekuensi selisih = shift berselisih / shift yang ditutup. Teliti &lt; 3%, perlu dibina
+            3-10%, ceroboh &gt; 10% atau total kas kurang &gt; Rp500.000. Kolom salah metode
+            menghitung berapa kali rincian cara bayar tidak cocok dengan slip buktinya, misalnya
+            transaksi debit dicatat sebagai kredit. Kolom rata tutup kas memakai jam setoran
+            dicatat, untuk melihat kasir yang selalu menutup kas terlalu malam.
           </Rumus>
         </div>
       </section>
@@ -781,6 +855,149 @@ export function ReportBeliUlang({
             per bulan × (lead time + target cover {params.coverTarget} bulan) − stok. BELI hanya
             bila stok cukup &lt; lead time + cover <b>dan</b> rata-rata jual ≥ 0,5 unit/bulan{" "}
             <b>dan</b> terakhir terjual ≤ 30 hari.
+          </Rumus>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ================= SV-5 Aging Stock =================
+export function ReportAging({ ops, branch }: { ops: Ops | null; branch?: string }) {
+  const [pilih, setPilih] = useState(branch ?? "");
+  const cabang = useMemo(() => (ops ? [...new Set(ops.stock.map((s) => s[0]))].sort() : []), [ops]);
+  const aktif = branch ?? (pilih || cabang[0]);
+  const rows = useMemo(() => (ops && aktif ? agingReport(ops, aktif) : []), [ops, aktif]);
+  if (!ops) return <Loading />;
+  const label = bucketLabels(ops);
+  const totalQty = [0, 1, 2, 3].map((i) => rows.reduce((s2, r) => s2 + r.qty[i], 0));
+  const totalNilai = [0, 1, 2, 3].map((i) => rows.reduce((s2, r) => s2 + r.nilai[i], 0));
+  const nilaiSemua = totalNilai.reduce((a, b) => a + b, 0) || 1;
+
+  return (
+    <div className="space-y-5">
+      <Head
+        kode="SV-5"
+        judul={`Umur Stok (Aging) · Cabang ${aktif ?? ""}`}
+        keputusan="Berapa modal yang tertahan di barang yang sudah lama menganggur, dan barang mana yang perlu didiskon atau diretur ke supplier sebelum nilainya makin turun."
+      />
+      {!branch && (
+        <div className="max-w-xs">
+          <Select
+            label="Cabang"
+            value={aktif}
+            onChange={setPilih}
+            options={cabang.map((c) => [c, c])}
+          />
+        </div>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {label.map((l, i) => (
+          <Stat
+            key={l}
+            label={l}
+            value={rpShort(totalNilai[i])}
+            tone={i === 3 ? "bad" : i === 2 ? "warn" : undefined}
+            hint={`${totalQty[i].toLocaleString("id-ID")} unit · ${pct(totalNilai[i] / nilaiSemua, 0)} nilai persediaan`}
+          />
+        ))}
+      </div>
+
+      <section className={`${card} overflow-hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
+          <h3 className="font-heading text-sm font-bold text-[#12285C]">
+            Umur persediaan per model ({rows.length} model)
+          </h3>
+          <button
+            onClick={() =>
+              downloadCsv(`aging-stock-${aktif}.csv`, [
+                ["Kode", "Nama barang", "Lokasi rak", ...label, "Total unit", "Nilai (Rp)"],
+                ...rows.map((r) => [
+                  r.sku,
+                  r.nama,
+                  r.rak,
+                  ...r.qty,
+                  r.total,
+                  Math.round(r.nilaiTotal),
+                ]),
+                [],
+                [
+                  "Total per kelompok umur",
+                  "",
+                  "",
+                  ...totalNilai.map((v) => Math.round(v)),
+                  "",
+                  Math.round(nilaiSemua),
+                ],
+              ])
+            }
+            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-[#12285C]"
+          >
+            Unduh CSV
+          </button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-sm">
+            <thead className="bg-[#F4F6FA]">
+              <tr>
+                <th className={th}>Kode / nama barang</th>
+                <th className={th}>Lokasi</th>
+                {label.map((l) => (
+                  <th key={l} className={`${th} text-right`}>
+                    {l}
+                  </th>
+                ))}
+                <th className={`${th} text-right`}>Nilai (Rp)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.slice(0, 40).map((r) => (
+                <tr key={r.sku} className="border-t border-slate-100">
+                  <td className="px-4 py-2.5">
+                    <span className="font-semibold text-[#12285C]">{r.sku}</span>
+                    <span className="block text-xs text-slate-500">{r.nama}</span>
+                  </td>
+                  <td className="px-4 py-2.5 text-slate-600">{r.rak || "-"}</td>
+                  {r.qty.map((q, i) => (
+                    <td
+                      key={i}
+                      className={`${td} text-right ${
+                        i === 3 && q > 0
+                          ? "font-bold text-red-600"
+                          : i === 2 && q > 0
+                            ? "text-amber-600"
+                            : ""
+                      }`}
+                    >
+                      {q || "-"}
+                    </td>
+                  ))}
+                  <td className={`${td} text-right font-semibold`}>{rpShort(r.nilaiTotal)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-slate-200 bg-[#F4F6FA] font-bold">
+                <td className="px-4 py-2.5" colSpan={2}>
+                  Total per kelompok umur
+                </td>
+                {totalNilai.map((v, i) => (
+                  <td key={i} className={`${td} text-right ${i === 3 ? "text-red-600" : ""}`}>
+                    {rpShort(v)}
+                  </td>
+                ))}
+                <td className={`${td} text-right`}>{rpShort(nilaiSemua)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div className="p-4">
+          <Rumus>
+            umur dihitung dari tanggal terima tiap lot penerimaan sampai 31 Desember 2027, memakai
+            urutan FIFO. Angka pada kolom umur adalah jumlah unit, baris paling bawah adalah nilai
+            rupiahnya. Barang pada kolom &gt; {ops.buckets[2]} hari adalah yang paling berisiko:
+            nilai jualnya terus turun sementara modalnya sudah terpakai, jadi di sinilah keputusan
+            diskon atau retur ke supplier diambil.
           </Rumus>
         </div>
       </section>

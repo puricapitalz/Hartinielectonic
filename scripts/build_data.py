@@ -366,7 +366,10 @@ def align_v3(v3_path, rows, skus, products, opex, returns, params, cust_name, cu
             else:
                 kode = d["kode_promo"] or "POTONGAN"
                 nama = f"Potongan {d['kode_promo'] or ''}".strip()
-            lines.append([kode, nama, num(d["qty"]), num(d["harga_satuan"]), num(d["subtotal"])])
+            lines.append([
+                kode, nama, num(d["qty"]), num(d["harga_satuan"]),
+                num(d.get("diskon_persen"), 4), num(d.get("nilai_diskon")), num(d["subtotal"]),
+            ])
         kirim = sj.get(no)
         if kirim:
             tgl_kirim = serial(kirim["tanggal_diterima"]) or serial(kirim["tanggal_kirim"])
@@ -384,6 +387,12 @@ def align_v3(v3_path, rows, skus, products, opex, returns, params, cust_name, cu
             h_inv["jenis_invoice"], serial(h_inv["tanggal"]), serial(h_inv["jatuh_tempo"]),
             tgl_kirim, via, status, f"{metode} · {h_inv['kanal']}", "",
             total, dpp, total - dpp, lines, cust_type.get(h_inv["id_pelanggan"], ""),
+            # v5: jenjang perhitungan diskon sebelum DPP & PPN
+            num(h_inv.get("total_bruto")), num(h_inv.get("total_diskon")),
+            num(h_inv.get("potongan_poin")), num(h_inv.get("potongan_voucher")),
+            num(h_inv.get("subtotal")), num(h_inv.get("tarif_ppn"), 4),
+            num(h_inv.get("faktor_dpp_nilai_lain"), 6), num(h_inv.get("poin_diperoleh")),
+            int(h_inv.get("shift") or 0),
         ])
     invoices.sort(key=lambda v: v[0])
 

@@ -5,31 +5,54 @@ import { useEffect, useState } from "react";
 import { params, products } from "./data";
 import { REF_SERIAL, type SalesDb, type Tx } from "./finance";
 
-/** [tanggal, cabang, idKasir, nota, modal, tunaiSistem, tunaiFisik, selisih,
- *  qris, debit, kartuKredit, transfer, cicilan, menitTutupKas] */
+/**
+ * Penutupan kas satu kasir pada satu shift (t_setoran_kasir v5):
+ * [0] no setoran, [1] tanggal (serial), [2] shift, [3] cabang, [4] id kasir,
+ * [5] id EDC, [6] jumlah transaksi, [7] jumlah piutang, [8] modal kas awal,
+ * [9] penerimaan tunai, [10] kas seharusnya, [11] kas fisik, [12] selisih kas,
+ * [13] disetor ke brankas, [14] status kas, [15] menit tutup kas,
+ * [16] menit transaksi pertama, [17] menit transaksi terakhir
+ */
 export type CashierRow = [
-  number,
-  string,
   string,
   number,
   number,
+  string,
+  string,
+  string,
   number,
   number,
   number,
   number,
   number,
   number,
+  number,
+  number,
+  string,
   number,
   number,
   number,
 ];
 
+/** Rincian per cara bayar: [metode, lembar sistem, nilai sistem, lembar slip, nilai slip, jenis bukti] */
+export type MethodRow = [string, number, number, number, number, string];
+
 export type Ops = {
+  /** batas kelompok umur stok, mis. [30, 60, 90] hari */
+  buckets: number[];
   /** id pegawai -> [nama, cabang, jabatan] */
   staff: Record<string, [string, string, string]>;
+  /** [nomor shift, nama, jam mulai, jam selesai] */
+  shifts: Array<[number, string, string, string]>;
+  /** id EDC -> [cabang, nomor meja kasir, bank acquirer] */
+  edc: Record<string, [string, number, string]>;
   cashiers: CashierRow[];
-  /** [cabang, model, saldo gudang, saldo rak] */
-  stock: Array<[string, string, number, number]>;
+  /** no setoran -> rincian per cara bayar */
+  methods: Record<string, MethodRow[]>;
+  /** [cabang, model, saldo gudang, saldo rak, kode rak gudang, kode rak display] */
+  stock: Array<[string, string, number, number, string, string]>;
+  /** [cabang, model, qty & nilai per kelompok umur: 0-30, 31-60, 61-90, >90] */
+  lots: Array<[string, string, number, number, number, number, number, number, number, number]>;
   /** [cabang, baris dihitung, baris selisih, nilai selisih Rp] */
   opname: Array<[string, number, number, number]>;
   /** [cabang, promoter, passive, detractor] */
@@ -64,38 +87,54 @@ export function useOps() {
   return ops;
 }
 
-export const PAY_LABELS = [
-  ["Tunai", 5],
-  ["QRIS", 8],
-  ["Kartu Debit", 9],
-  ["Kartu Kredit", 10],
-  ["Transfer Bank", 11],
-  ["Cicilan 0%", 12],
-] as const;
-
 export const jam = (menit: number) =>
   `${String(Math.floor(menit / 60)).padStart(2, "0")}.${String(menit % 60).padStart(2, "0")}`;
 
-// ---------- FL-1: penutupan kas harian ----------
+// ---------- FL-1: penutupan kas per shift ----------
 export type Closing = {
   row: CashierRow;
+  no: string;
   kasir: string;
-  nonTunai: number;
+  shift: string;
+  edc: string;
+  /** rincian per cara bayar, urut dari nilai terbesar */
+  methods: MethodRow[];
+  /** jumlah seluruh nota pada shift ini */
+  lembar: number;
+  /** total penjualan shift (semua cara bayar) */
   penjualan: number;
-  seharusnya: number;
+  nonTunai: number;
+  /** modal kas awal + penjualan tunai */
+  kasSeharusnya: number;
+  kasFisik: number;
   selisih: number;
+  /** selisih antara catatan sistem dan slip bukti per metode */
+  selisihBukti: number;
+  metodeTidakCocok: number;
 };
 
 export function closingOf(ops: Ops, row: CashierRow): Closing {
-  const nonTunai = row[8] + row[9] + row[10] + row[11] + row[12];
+  const methods = [...(ops.methods[row[0]] ?? [])].sort((a, b) => b[2] - a[2]);
+  const tunai = methods.find((m) => m[0] === "Tunai");
+  const penjualan = methods.reduce((s, m) => s + m[2], 0);
+  const namaShift = ops.shifts.find((s) => s[0] === row[2]);
   return {
     row,
-    kasir: ops.staff[row[2]]?.[0] ?? row[2],
-    nonTunai,
-    penjualan: row[5] + nonTunai,
-    // tunai seharusnya = modal kas awal + penjualan tunai
-    seharusnya: row[4] + row[5],
-    selisih: row[7],
+    no: row[0],
+    kasir: ops.staff[row[4]]?.[0] ?? row[4],
+    shift: namaShift
+      ? `Shift ${row[2]} ${namaShift[1]} (${namaShift[2]}-${namaShift[3]})`
+      : `Shift ${row[2]}`,
+    edc: row[5],
+    methods,
+    lembar: methods.reduce((s, m) => s + m[1], 0),
+    penjualan,
+    nonTunai: penjualan - (tunai?.[2] ?? 0),
+    kasSeharusnya: row[10],
+    kasFisik: row[11],
+    selisih: row[12],
+    selisihBukti: methods.reduce((s, m) => s + (m[4] - m[2]), 0),
+    metodeTidakCocok: methods.filter((m) => m[1] !== m[3] || m[2] !== m[4]).length,
   };
 }
 
@@ -103,6 +142,8 @@ export function closingOf(ops: Ops, row: CashierRow): Closing {
 export type CashierScore = {
   id: string;
   nama: string;
+  cabang: string;
+  /** jumlah shift yang ditutup */
   hari: number;
   nota: number;
   penjualan: number;
@@ -112,6 +153,8 @@ export type CashierScore = {
   lebih: number;
   rataJam: number;
   notaPerHari: number;
+  /** berapa kali rincian metode tidak cocok dengan slip bukti */
+  salahMetode: number;
   kategori: "Teliti" | "Perlu dibina" | "Ceroboh";
 };
 
@@ -121,13 +164,14 @@ export function cashierScores(ops: Ops, branch: string | null, months: number[])
     months.includes(new Date(Date.UTC(1899, 11, 30) + serial * 86400000).getUTCMonth());
   const map = new Map<string, CashierScore>();
   for (const r of ops.cashiers) {
-    if ((branch && r[1] !== branch) || !inRange(r[0])) continue;
+    if ((branch && r[3] !== branch) || !inRange(r[1])) continue;
     const c = closingOf(ops, r);
     const s =
-      map.get(r[2]) ??
+      map.get(r[4]) ??
       ({
-        id: r[2],
+        id: r[4],
         nama: c.kasir,
+        cabang: r[3],
         hari: 0,
         nota: 0,
         penjualan: 0,
@@ -137,16 +181,18 @@ export function cashierScores(ops: Ops, branch: string | null, months: number[])
         lebih: 0,
         rataJam: 0,
         notaPerHari: 0,
+        salahMetode: 0,
         kategori: "Teliti",
       } as CashierScore);
     s.hari += 1;
-    s.nota += r[3];
+    s.nota += r[6];
     s.penjualan += c.penjualan;
-    s.rataJam += r[13];
-    if (r[7] !== 0) s.hariSelisih += 1;
-    if (r[7] < 0) s.kurang += -r[7];
-    if (r[7] > 0) s.lebih += r[7];
-    map.set(r[2], s);
+    s.rataJam += r[15];
+    s.salahMetode += c.metodeTidakCocok;
+    if (r[12] !== 0) s.hariSelisih += 1;
+    if (r[12] < 0) s.kurang += -r[12];
+    if (r[12] > 0) s.lebih += r[12];
+    map.set(r[4], s);
   }
   return [...map.values()]
     .map((s) => {
@@ -202,6 +248,9 @@ export type ShelfRow = {
   sku: string;
   nama: string;
   kategori: string;
+  /** nomor rak display di toko & nomor rak di gudang */
+  rakDisplay: string;
+  rakGudang: string;
   gdg: number;
   rak: number;
   minimum: number;
@@ -218,7 +267,7 @@ export type ShelfRow = {
  */
 export function shelfReport(ops: Ops, branch: string, vel: Map<string, Velocity>): ShelfRow[] {
   const out: ShelfRow[] = [];
-  for (const [b, sku, gdg, rak] of ops.stock) {
+  for (const [b, sku, gdg, rak, rakGudang, rakDisplay] of ops.stock) {
     if (b !== branch) continue;
     const p = productName(sku);
     if (!p) continue;
@@ -228,6 +277,8 @@ export function shelfReport(ops: Ops, branch: string, vel: Map<string, Velocity>
       sku,
       nama: p.name,
       kategori: p.category,
+      rakDisplay,
+      rakGudang,
       gdg,
       rak,
       minimum,
@@ -306,6 +357,64 @@ export function reorderReport(ops: Ops, branch: string, vel: Map<string, Velocit
   }
   const order = { "Beli ulang": 0, Pantau: 1, "Jangan beli": 2 };
   return out.sort((a, b) => order[a.keputusan] - order[b.keputusan] || b.nilai - a.nilai);
+}
+
+// ---------- SV-5: umur stok (aging) ----------
+export type AgingRow = {
+  sku: string;
+  nama: string;
+  kategori: string;
+  /** nomor rak tempat barang disimpan */
+  rak: string;
+  /** qty per kelompok umur: 0-30, 31-60, 61-90, >90 hari */
+  qty: number[];
+  /** nilai rupiah per kelompok umur */
+  nilai: number[];
+  total: number;
+  nilaiTotal: number;
+};
+
+/** Label kelompok umur dari batas di ops.json, mis. 30/60/90 hari. */
+export function bucketLabels(ops: Ops) {
+  const b = ops.buckets;
+  return [
+    `0-${b[0]} hari`,
+    `${b[0] + 1}-${b[1]} hari`,
+    `${b[1] + 1}-${b[2]} hari`,
+    `> ${b[2]} hari`,
+  ];
+}
+
+/**
+ * SV-5. Umur dihitung dari tanggal terima tiap lot (FIFO) sampai 31 Des 2027,
+ * lalu dikelompokkan. Nilai rupiah memakai HPP lot tersebut, sehingga terlihat
+ * berapa modal yang tertahan di barang yang sudah lama menganggur.
+ */
+export function agingReport(ops: Ops, branch: string): AgingRow[] {
+  const rak = new Map<string, string>();
+  for (const [b, sku, , , rakGudang, rakDisplay] of ops.stock) {
+    if (b === branch) rak.set(sku, rakDisplay || rakGudang || "");
+  }
+  const out: AgingRow[] = [];
+  for (const row of ops.lots) {
+    if (row[0] !== branch) continue;
+    const p = productName(row[1]);
+    if (!p) continue;
+    const qty = [row[2], row[4], row[6], row[8]];
+    const nilai = [row[3], row[5], row[7], row[9]];
+    out.push({
+      sku: row[1],
+      nama: p.name,
+      kategori: p.category,
+      rak: rak.get(row[1]) ?? "",
+      qty,
+      nilai,
+      total: qty.reduce((a, b2) => a + b2, 0),
+      nilaiTotal: nilai.reduce((a, b2) => a + b2, 0),
+    });
+  }
+  // barang paling tua & paling mahal di atas
+  return out.sort((a, b) => b.nilai[3] - a.nilai[3] || b.nilaiTotal - a.nilaiTotal);
 }
 
 // ---------- TP-1: dead stock se-perusahaan ----------
