@@ -1523,10 +1523,6 @@ function ProductDetailPage({
                   label="Stok gudang saat ini"
                   value={`${live.stock.toLocaleString("id-ID")} unit`}
                 />
-                <Spec
-                  label="Stok minimum"
-                  value={`${product.stockMin.toLocaleString("id-ID")} unit`}
-                />
                 <Spec label="Status" value={live.status} />
                 <p className="text-xs text-slate-500 sm:col-span-3">
                   Stok dikelola terpusat. Barang dikirim dari gudang ke cabang pilihan Anda, atau
@@ -2492,9 +2488,8 @@ function PromoPage({ addToCart }: { addToCart: (product: Product) => void }) {
               <h2 className="mt-5 font-heading text-2xl font-bold">{PROMO.title}</h2>
               <p className="mt-3 text-sm leading-6 text-white/70">
                 {PROMO.period}, {PROMO.note.toLowerCase()}. Potongan penuh{" "}
-                {Math.round(PROMO.max * 100)}% berlaku untuk {PROMO.fullCount} model yang marginnya
-                sanggup menanggungnya; produk lain memakai potongan promo masing-masing 3-15%,
-                langsung dari tabel promo di database.
+                {Math.round(PROMO.max * 100)}% berlaku untuk {PROMO.fullCount} model pilihan;
+                produk lain mendapat potongan promo masing-masing 3-15%.
               </p>
               <p className="mb-3 mt-6 text-xs font-bold text-white/50">Berakhir dalam</p>
               <div className="flex gap-2">
