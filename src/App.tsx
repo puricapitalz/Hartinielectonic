@@ -1001,7 +1001,6 @@ function CompareDialog({
               return <CompareRow key={label} label={label} a={va} b={vb} />;
             })}
             <CompareRow label="Spesifikasi" a={a.spec} b={b.spec} />
-            <CompareRow label="Supplier" a={a.supplier} b={b.supplier} />
             <tr>
               <th />
               {[a, b].map((p) => (
@@ -1020,7 +1019,7 @@ function CompareDialog({
           </tbody>
         </table>
         <p className="px-5 pb-5 pt-1 text-[11px] text-slate-400">
-          Tanda centang menandai nilai yang lebih unggul. Spesifikasi dan supplier tidak dinilai.
+          Tanda centang menandai nilai yang lebih unggul. Spesifikasi tidak dinilai.
         </p>
       </div>
     </div>
@@ -1422,7 +1421,7 @@ function ProductDetailPage({
                   PackageCheck,
                   live.stock > 0
                     ? `Stok gudang ${live.stock.toLocaleString("id-ID")} unit`
-                    : "Stok habis, sedang dipesan ke supplier",
+                    : "Stok habis, sedang kami pesan ulang",
                 ],
                 [
                   Truck,
@@ -1503,7 +1502,6 @@ function ProductDetailPage({
                   <Spec key={label} label={label} value={value} />
                 ))}
                 <Spec label="Garansi" value={`${product.warranty} bulan`} />
-                <Spec label="Supplier" value={product.supplier} />
               </div>
             )}
             {activeTab === "Pilihan Cicilan" && (
